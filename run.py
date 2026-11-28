@@ -7,6 +7,7 @@ scripted turns, per-turn beats for the emulator, a greeting override and the cha
 
 Player backends:
   --backend ollama     local model in Ollama (OLLAMA_URL, default http://localhost:11434); temperature 0.7, top_p 0.9, seed
+                       (--player-options overrides or adds Ollama sampling options, e.g. for a sampling ablation)
   --backend openai     any OpenAI-compatible API (--player-url .../v1, key in PP_API_KEY); --player-extra adds fields
                        (e.g. seed/top_k/min_p for llama-server)
   --backend anthropic  Claude via the official Anthropic SDK (key: ANTHROPIC_API_KEY or a file in PP_ANTHROPIC_KEY_FILE);
@@ -346,6 +347,10 @@ def main():
     ap.add_argument("--player-extra", default="",
                     help="backend openai: JSON object merged into every player request, e.g. '{\"seed\": 7, \"top_k\": 40, "
                          "\"min_p\": 0}' to match Ollama's sampler on llama-server; empty = no extra fields")
+    ap.add_argument("--player-options", default="",
+                    help="backend ollama: JSON object merged into the player's Ollama options over the defaults (temperature 0.7, "
+                         "top_p 0.9, seed, num_ctx, num_predict), e.g. '{\"temperature\": 1.0, \"top_p\": 1.0, \"min_p\": 0.05}' "
+                         "for a sampling ablation; recorded in each conversation; empty = defaults")
     ap.add_argument("--effort", default="low", help="thinking effort for Claude (backend anthropic)")
     ap.add_argument("--tag", required=True, help="model name in results")
     ap.add_argument("--interrogator-model", default="gemma3:4b")
@@ -393,6 +398,10 @@ def main():
     done = {json.loads(l)["id"] for l in open(out, encoding="utf-8") if l.strip()} if os.path.exists(out) else set()
     claude = ClaudePlayer(args.player, args.effort) if args.backend == "anthropic" else None
     popts = {"temperature": 0.7, "top_p": 0.9, "seed": args.seed, "num_ctx": 8192, "num_predict": args.max_tokens}
+    xopts = json.loads(args.player_options) if args.player_options else {}
+    if xopts and args.backend != "ollama":
+        raise SystemExit("--player-options applies to --backend ollama only")
+    popts.update(xopts)
     n = 0
     for c in chars:
         tpl = (GAME_FORMATS[args.game_format][0] if args.mode == "gra" else PLAYER_TPL_20 if args.protocol == "2.0"
@@ -429,6 +438,8 @@ def main():
                    "protocol": args.protocol, "max_tokens": args.max_tokens, "emulator_repairs": args.emu_stats}
             if args.think != "default":
                 rec["think"] = args.think
+            if xopts:   # only with --player-options, so default records stay as they were
+                rec["player_options"] = popts
             if args.protocol == "2.0":   # new fields only in protocol 2.0, so 1/1.5 records stay as they were
                 rec["emulator_seed"] = args.emulator_seed
                 if args.mode == "gra":

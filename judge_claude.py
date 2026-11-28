@@ -70,10 +70,17 @@ def main():
     while c.messages.batches.retrieve(batch.id).processing_status != "ended":
         time.sleep(60)
     failed = []
+    usage = {"batch": [0, 0], "plain": [0, 0]}   # input, output tokens (batch requests are billed at half price)
+
+    def count(kind, m):
+        if m is not None and getattr(m, "usage", None):
+            usage[kind][0] += m.usage.input_tokens
+            usage[kind][1] += m.usage.output_tokens
     for res in c.messages.batches.results(batch.id):
         out, text, exp = todo[res.custom_id]
         if res.result.type == "succeeded":
             msg = res.result.message
+            count("batch", msg)
             verdicts, missing = parse("".join(b.text for b in msg.content if b.type == "text"), *exp)
             if not missing:
                 save(out, verdicts, a.model)
@@ -84,6 +91,7 @@ def main():
         refused = False
         for _ in range(2):
             msg = c.messages.create(**params(a.model, a.effort, system, text))
+            count("plain", msg)
             verdicts, missing = parse("".join(b.text for b in msg.content if b.type == "text"), *exp)
             if not missing:
                 save(out, verdicts, a.model)
@@ -103,6 +111,7 @@ def main():
                 msg = None
                 try:
                     msg = c.messages.create(**params(a.model, a.effort, system, part))
+                    count("plain", msg)
                     v, miss = parse("".join(b.text for b in msg.content if b.type == "text"), pexp, expected_fields(part))
                 except Exception as e:   # noqa: BLE001
                     v, miss = [], [str(e)]
@@ -112,6 +121,7 @@ def main():
             if got:
                 save(out, got, a.model)
             print(f"{cid}: split, {len(got)}/{len(exp)} conversations judged", flush=True)
+    print("usage:", json.dumps(usage), flush=True)
     print(f"{a.round}: done, retried {len(failed)}", flush=True)
 
 
