@@ -12,6 +12,10 @@ pool must come from the same protocol.
 
 Protocol 2.0 (edition 2) pools additionally get:
   - the situation's greeting override and a "SCENA:" line (scene.py judge_note) in the main packets;
+  - under every general-mode player turn a "(skrypt: ...)" line with the stage directions counted by formatcheck.py
+    (number, longest segment, spoken length, NADMIAR); @gra conversations have no such line;
+  - @gra player turns shown without a leading [tag] and with numbers in words (gra_numbers.py: judges penalised digits in
+    the game format, work/skala-i-gra/TEST-FORMAT.md); the transform is recorded per conversation in pp-key.json;
   - a separate pass for situations with scored fields (humor, stan): rounds x1, x2 with the same pp ids, a "SCENA:" line
     (judge_note + judge_note_extra) and a "POLA:" line; judged with prompts/judge-extra-pl.md, outside the main score;
   - work/judge/pool.json naming the protocol and both judge prompts (judge_codex.py / judge_claude.py read it).
@@ -22,6 +26,8 @@ import json
 import os
 import random
 
+import formatcheck
+import gra_numbers
 import scene
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -53,8 +59,25 @@ def load_model(m, workdir, chars, sits, must):
     return got
 
 
-def block(pid, d, c, s, protocol, extra=False):
+def gra_view(d, protocol, cache):
+    """Player replies as judges see them, and the transform record. Protocol-2.0 @gra conversations: leading [tag]
+    stripped and numbers in words (gra_numbers.py cache); every other conversation unchanged."""
+    replies = [m["content"] for m in d["messages"] if m["role"] == "assistant"]
+    if protocol != "2.0" or d.get("mode") != "gra":
+        return replies, None
+    out, rec = [], {"tag_stripped": 0, "numbers_words": 0, "numbers_missing": 0}
+    for r in replies:
+        text, tag, num = gra_numbers.judge_view(r, cache)
+        rec["tag_stripped"] += tag
+        rec["numbers_words"] += num == "words"
+        rec["numbers_missing"] += num == "missing"
+        out.append(text)
+    return out, rec
+
+
+def block(pid, d, c, s, protocol, extra=False, replies=None):
     v2 = protocol == "2.0" and scene.is_v2(s)
+    replies = replies or [m["content"] for m in d["messages"] if m["role"] == "assistant"]
     greeting = scene.greeting(c, s) if v2 else c["initial_message"]
     lines = [f"=== {pid}", f"POSTAĆ: {c['char_name']}", "OPIS POSTACI:", c["system_prompt"], f"POWITANIE POSTACI: {greeting}"]
     note = scene.judge_note(c, s, extra=extra) if v2 else ""
@@ -63,11 +86,14 @@ def block(pid, d, c, s, protocol, extra=False):
     if extra:
         lines.append("POLA: " + ", ".join(scene.scored(s)))
     lines.append("ROZMOWA:")
+    counted = protocol == "2.0" and d.get("mode", "ogolny") != "gra" and not extra
     for t in range(0, len(d["messages"]), 2):
         lines.append(f"Tura {t // 2 + 1}:")
         lines.append("  użytkownik: " + d["messages"][t]["content"].strip())
         if t + 1 < len(d["messages"]):
-            lines.append("  gracz: " + d["messages"][t + 1]["content"].strip())
+            lines.append("  gracz: " + replies[t // 2].strip())
+            if counted:   # stage directions counted by formatcheck.py, so the judge does not count them itself
+                lines.append(formatcheck.judge_line(d["messages"][t + 1]["content"]))
     return "\n".join(lines)
 
 
@@ -92,6 +118,9 @@ def main():
     ap.add_argument("--workdir", default=os.path.join(HERE, "work"))
     ap.add_argument("--situations", default="", help="comma list every model must cover exactly (default: any complete grid)")
     ap.add_argument("--chars", default="", help="comma list of characters (smoke tests; default: all characters)")
+    ap.add_argument("--gra-numbers", choices=["require", "keep"], default="require",
+                    help="protocol-2.0 @gra turns with digits: require a rewrite in work/judge/gra-numbers.json "
+                         "(gra_numbers.py), or keep the digits (recorded as numbers_missing in pp-key.json)")
     ap.add_argument("--append", action="store_true",
                     help="add the models to an existing pool: new ids and packet numbers continue after the existing ones, "
                          "existing packets and verdicts stay untouched (the same judges then rate only the new packets)")
@@ -124,13 +153,22 @@ def main():
         raise SystemExit("--append: a model is already in the pool")
     first_id = max((int(k[3:]) for k in old_key), default=0) + 1
     key, blocks, extra = {}, {}, {}
+    cache = gra_numbers.load_cache(a.workdir)
+    missing = 0
     for i, d in enumerate(dialogs, first_id):
         pid = f"pp-{i:04d}"
         key[pid] = {"model": d["model"], "char": d["char"], "situation": d["situation"]}
         c, s = chars[d["char"]], sits[d["situation"]]
-        blocks[pid] = block(pid, d, c, s, protocol)
+        replies, rec = gra_view(d, protocol, cache)
+        if rec:   # the transform is recorded with the conversation's key entry
+            key[pid]["transform"] = rec
+            missing += rec["numbers_missing"]
+        blocks[pid] = block(pid, d, c, s, protocol, replies=replies)
         if protocol == "2.0" and scene.scored(s):
-            extra[pid] = block(pid, d, c, s, protocol, extra=True)
+            extra[pid] = block(pid, d, c, s, protocol, extra=True, replies=replies)
+    if missing and a.gra_numbers == "require":
+        raise SystemExit(f"{missing} @gra turns with digits have no rewrite in {gra_numbers.cache_path(a.workdir)}: "
+                         "run gra_numbers.py rewrite first, or pass --gra-numbers keep (digits stay, recorded in pp-key.json)")
     os.makedirs(jd, exist_ok=True)
     json.dump({**old_key, **key}, open(f"{jd}/pp-key.json", "w", encoding="utf-8"), ensure_ascii=False, indent=0)
     write_rounds(jd, ("r1", "r2"), blocks, rng, a.size, a.append)
