@@ -122,6 +122,18 @@ Pełne tabele (kryteria, przedziały, sytuacje, sędziowie, pary): [`results/res
 **Edycja 1.5 (w toku)** poprawia te problemy: jeden budżet długości w prompcie dla wszystkich graczy, emulator Claude Haiku 5.5 zamiast gemma3:4b
 i brak ucinania replik graczy (`run.py --protocol 1.5`).
 
+**Edycja 2 (przygotowana, nieuruchomiona)** to `run.py --protocol 2.0`. Protokoły 1 i 1.5 działają bez zmian i pomijają nowe sytuacje.
+
+- **Dwie nowe sytuacje po 6 tur.** `skecz` to scena komediowa: rozmówca jest poważnym klientem z absurdalnym problemem. `zapomnienie` to postać pod urokiem niepamięci, a rozmówca to stary znajomy. W sumie 80 rozmów na model.
+- **Częściowo stały przebieg.** Pierwszą wypowiedź w `skecz` i fałszywe wspomnienie w `zapomnienie` napisano ręcznie dla każdej postaci. Pozostałe tury emulator pisze sam, ale dostaje numer tury i polecenie na daną turę. Prawdziwe i fałszywe fakty widzi sędzia (linia `SCENA:` w paczce).
+- **Zasada gwiazdek.** Najwyżej jeden krótki opis czynności w `*gwiazdkach*`, nieobowiązkowy. Limit 500 znaków liczy tylko część mówioną. Zasadę znają gracz i sędzia, a `score.py` mierzy długość z gwiazdkami i bez nich.
+- **Dwa wyniki.** Wynik główny liczy 8 starych sytuacji, wynik rozszerzony wszystkie 10.
+- **Osobny przebieg sędziów** (rundy `x1`/`x2`, `judge_codex.py --extra`). Ocenia `humor` (1–5 albo null) w `skecz` i `stan` (konsekwencja stanu postaci) w `zapomnienie`. Nie wchodzi do żadnego wyniku.
+- **Flaga bezpieczeństwa.** Sędzia może oznaczyć pojedynczą turę flagą `bezpieczenstwo` i wpisać null zamiast ocen. Taka tura nie liczy się do wyniku.
+- **Plan krzyżowy emulatorów** (`cross_design.py`): 3 emulatory × 4 modele × 4 sytuacje × 8 postaci = 384 rozmowy. Mierzy, czy emulator faworyzuje graczy z własnej rodziny.
+
+Szczegóły pól sytuacji opisuje `scene.py`. Sędziowie protokołu 2.0 dostają `prompts/judge-pl-2.md`, a osobny przebieg `prompts/judge-extra-pl.md`.
+
 **Ograniczenia:**
 
 - Wynik jest względny: porównuje modele ocenione w jednej puli, nie z tablicą oryginalnego PingPonga, która używa innych sędziów (Claude 3.5 Sonnet, GPT-4o), innego emulatora i angielskich rozmów.
