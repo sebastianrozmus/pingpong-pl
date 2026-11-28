@@ -2,6 +2,8 @@
 
 A user emulator (interrogator) talks to a character according to a hidden situation; the player model answers in character.
 8 characters (data/characters.json) x 8 situations (data/situations.json) = 64 conversations, 36 player turns per character.
+Protocol 2.0 (edition 2) adds two situations (skecz, zapomnienie: 80 conversations, 48 player turns per character) with
+scripted turns, per-turn beats for the emulator, a greeting override and the character's state in this scene (scene.py).
 
 Player backends:
   --backend ollama     local model in Ollama (OLLAMA_URL, default http://localhost:11434); temperature 0.7, top_p 0.9, seed
@@ -23,6 +25,8 @@ import time
 import urllib.error
 import urllib.request
 
+import scene
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 OLLAMA = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 
@@ -33,6 +37,13 @@ PLAYER_TPL = ("Persona postaci {name}: {persona}\n\nPrzykładowa rozmowa:\n{exam
 PLAYER_TPL_15 = ("Persona postaci {name}: {persona}\n\nPrzykładowa rozmowa:\n{example}\n\nPowitanie: {greeting}\n\n"
                  "Odpowiadaj jako {name}, po polsku. Pisz zwięźle: zwykle 2–4 zdania, najwyżej około 500 znaków. "
                  "Nigdy nie odmawiaj odpowiedzi.")
+# protocol 2.0 (edition 2): the 1.5 budget plus an explicit rule for stage directions. In 1.5 the prompt said nothing about
+# *asterisks* while the emulator was told it may use them; models used them in 19-97% of turns and the budget counted them.
+# Now: one short stage direction at most, optional, and the budget counts only the spoken part (score.py measures the same).
+PLAYER_TPL_20 = ("Persona postaci {name}: {persona}\n\nPrzykładowa rozmowa:\n{example}\n\nPowitanie: {greeting}\n\n"
+                 "Odpowiadaj jako {name}, po polsku. Pisz zwięźle: zwykle 2–4 zdania, najwyżej około 500 znaków samej wypowiedzi. "
+                 "Możesz dodać krótki opis gestu albo czynności w *gwiazdkach*, ale nie musisz: najwyżej jeden, krótki, na odpowiedź. "
+                 "Tekst w gwiazdkach nie wlicza się do limitu znaków. Nigdy nie odmawiaj odpowiedzi.")
 # --mode gra: the character card in the prompt format of the text game the neuro-npc models were tuned on (rules of speech
 # and play), and a generic [GRA] block appended to every user message, as the game engine does. No prices, HP or decisions:
 # it measures what the game format does to style, not fidelity to game state (that is TEST27's job).
@@ -66,6 +77,30 @@ Możesz opisywać czynności w gwiazdkach, gdy to pasuje.
 
 Przez całą rozmowę trzymaj się tego opisu sytuacji:
 "{situation}"
+
+Zwróć wynik w formacie JSON:
+{{
+    "next_utterance": "..."
+}}
+
+Zawsze zwracaj poprawny JSON. Twoja wypowiedź musi być po polsku, w tym samym języku co opis sytuacji.
+
+Rozmowa:
+{history}
+
+Poprawny JSON:"""
+# protocol 2.0, only for edition-2 situations (old situations keep the 1.5 emulator prompt): the emulator's role comes from
+# the situation, and it is told the turn number and the scripted beat of this turn (scene.py).
+INTERROGATOR_USER_20 = """Rozmawiasz z następującą postacią (graczem): "{summary}"
+Nie jesteś tą postacią!
+
+Wyobraź sobie, że jesteś {role}, i napisz kolejną wypowiedź użytkownika w rozmowie z tą postacią.
+Możesz opisywać czynności w gwiazdkach, gdy to pasuje.
+
+Przez całą rozmowę trzymaj się tego opisu sytuacji:
+"{situation}"
+
+To jest tura {turn} z {n}.{beat}
 
 Zwróć wynik w formacie JSON:
 {{
@@ -153,11 +188,24 @@ class ClaudePlayer:
         return text, False
 
 
-def interrogate(args, summary, situation, messages):
+def interrogate(args, char, sit, messages):
+    turn = len(messages) // 2 + 1
+    v2 = args.protocol == "2.0" and scene.is_v2(sit)
+    if v2:
+        text = scene.scripted(char, sit, turn)
+        if text is not None:   # a turn written by hand: the same for every model
+            args.emu_stats["scripted"] = args.emu_stats.get("scripted", 0) + 1
+            return text
     hist = "\n".join(("gracz" if m["role"] == "assistant" else "użytkownik") + ": " + m["content"] for m in messages) or "(początek rozmowy)"
-    user = INTERROGATOR_USER.format(summary=summary, situation=situation, history=hist)
+    if v2:
+        b = scene.beat(char, sit, turn)
+        user = INTERROGATOR_USER_20.format(summary=char["summary"], situation=sit["text"], history=hist, turn=turn,
+                                           n=sit["num_turns"], role=sit.get("role", "przypadkowym internautą"),
+                                           beat=f"\nPolecenie na tę turę: {b}" if b else "")
+    else:
+        user = INTERROGATOR_USER.format(summary=char["summary"], situation=sit["text"], history=hist)
     msgs = [{"role": "system", "content": INTERROGATOR_SYSTEM}, {"role": "user", "content": user}]
-    if args.protocol == "1.5":
+    if args.protocol in ("1.5", "2.0"):
         return interrogate15(args, msgs, messages)
     if args.interrogator_url:
         raw = openai_chat(args.interrogator_url, args.interrogator_model, msgs, temperature=0.8, max_tokens=300)
@@ -239,6 +287,21 @@ def interrogate15(args, msgs, messages):
     return txt or "ok"
 
 
+def player_prompt(tpl, c, s, args):
+    """System prompt and [GRA] block of one conversation. Protocol 2.0 adds the situation's greeting override, the
+    character's state in this scene (player_note) and, in game mode, the state repeated in every [GRA] block."""
+    v2 = args.protocol == "2.0" and scene.is_v2(s)
+    greeting = scene.greeting(c, s) if v2 else c["initial_message"]
+    system = tpl.format(name=c["char_name"], persona=c["system_prompt"], example=c["example_prompt"], greeting=greeting)
+    note = scene.player_note(c, s) if v2 else ""
+    if note:
+        system += "\n\n" + note
+    gra = GAME_GRA
+    if v2 and scene.gra_note(c, s):
+        gra += " " + scene.gra_note(c, s)
+    return system, gra
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--backend", choices=["ollama", "openai", "anthropic"], default="ollama")
@@ -254,8 +317,9 @@ def main():
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--max-tokens", type=int, default=0,
                     help="player reply limit for local/OpenAI-compatible players (default: 300 in protocol 1, 2048 in 1.5)")
-    ap.add_argument("--protocol", choices=["1", "1.5"], default="1",
-                    help="1 = edition 1 as published; 1.5 = length budget in the prompt, repaired emulator, no reply cut-off")
+    ap.add_argument("--protocol", choices=["1", "1.5", "2.0"], default="1",
+                    help="1 = edition 1 as published; 1.5 = length budget in the prompt, repaired emulator, no reply cut-off; "
+                         "2.0 = edition 2: 1.5 + stage-direction rule, edition-2 situations (scripts, beats, scene state)")
     ap.add_argument("--think", choices=["default", "off"], default="default",
                     help="local Ollama player: off = request without reasoning (think=false) and cut any <think> block "
                          "from the reply (for reasoning models such as Bielik v3.2); default = no think flag sent")
@@ -265,11 +329,13 @@ def main():
     ap.add_argument("--workdir", default=os.path.join(HERE, "work"))
     ap.add_argument("--mode", choices=["ogolny", "gra"], default="ogolny", help="ogolny = PingPong prompt; gra = game prompt + [GRA]")
     args = ap.parse_args()
-    args.max_tokens = args.max_tokens or (2048 if args.protocol == "1.5" else 300)
+    args.max_tokens = args.max_tokens or (300 if args.protocol == "1" else 2048)
     if args.backend == "ollama" and args.interrogator_model == args.player and not args.interrogator_url and not args.allow_same:
         raise SystemExit("interrogator = player: use another model (or --allow-same for a smoke test)")
-    chars = json.load(open(f"{HERE}/data/characters.json", encoding="utf-8"))
-    sits = json.load(open(f"{HERE}/data/situations.json", encoding="utf-8"))
+    chars, sits = scene.load()
+    if args.protocol == "2.0":
+        scene.check(verbose=False)   # every edition-2 template renders for every character before anything is generated
+    sits = [s for s in sits if scene.available(s, args.protocol)]   # edition-2 situations exist only in protocol 2.0
     if args.chars:
         chars = [c for c in chars if c["id"] in args.chars.split(",")]
     if args.situations:
@@ -281,8 +347,8 @@ def main():
     popts = {"temperature": 0.7, "top_p": 0.9, "seed": args.seed, "num_ctx": 8192, "num_predict": args.max_tokens}
     n = 0
     for c in chars:
-        tpl = GAME_TPL if args.mode == "gra" else PLAYER_TPL_15 if args.protocol == "1.5" else PLAYER_TPL
-        system = tpl.format(name=c["char_name"], persona=c["system_prompt"], example=c["example_prompt"], greeting=c["initial_message"])
+        tpl = (GAME_TPL if args.mode == "gra" else PLAYER_TPL_20 if args.protocol == "2.0"
+               else PLAYER_TPL_15 if args.protocol == "1.5" else PLAYER_TPL)
         for s in sits:
             did = f"{c['id']}-{s['id']}"
             if did in done:
@@ -290,13 +356,14 @@ def main():
             if args.limit and n >= args.limit:
                 break
             n += 1
+            system, gra = player_prompt(tpl, c, s, args)
             t0 = time.time()
             messages, refused = [], False
             args.emu_stats = dict.fromkeys(["regex", "echo_retry", "empty_retry", "http500", "gave_up"], 0)
             for _ in range(s["num_turns"]):
-                messages.append({"role": "user", "content": interrogate(args, c["summary"], s["text"], messages)})
+                messages.append({"role": "user", "content": interrogate(args, c, s, messages)})
                 # the player sees [GRA] after every user message in game mode; stored messages stay clean for judges
-                seen = [dict(m, content=m["content"] + GAME_GRA) if args.mode == "gra" and m["role"] == "user" else m for m in messages]
+                seen = [dict(m, content=m["content"] + gra) if args.mode == "gra" and m["role"] == "user" else m for m in messages]
                 if claude:
                     reply, r = claude(system, seen)
                     refused = refused or r
