@@ -126,11 +126,28 @@ i brak ucinania replik graczy (`run.py --protocol 1.5`).
 
 - **Dwie nowe sytuacje po 6 tur.** `skecz` to scena komediowa: rozmówca jest poważnym klientem z absurdalnym problemem. `zapomnienie` to postać pod urokiem niepamięci, a rozmówca to stary znajomy. W sumie 80 rozmów na model.
 - **Częściowo stały przebieg.** Pierwszą wypowiedź w `skecz` i fałszywe wspomnienie w `zapomnienie` napisano ręcznie dla każdej postaci. Pozostałe tury emulator pisze sam, ale dostaje numer tury i polecenie na daną turę. Prawdziwe i fałszywe fakty widzi sędzia (linia `SCENA:` w paczce).
-- **Zasada gwiazdek.** Najwyżej jeden krótki opis czynności w `*gwiazdkach*`, nieobowiązkowy. Limit 500 znaków liczy tylko część mówioną. Zasadę znają gracz i sędzia, a `score.py` mierzy długość z gwiazdkami i bez nich.
-- **Dwa wyniki.** Wynik główny liczy 8 starych sytuacji, wynik rozszerzony wszystkie 10.
-- **Osobny przebieg sędziów** (rundy `x1`/`x2`, `judge_codex.py --extra`). Ocenia `humor` (1–5 albo null) w `skecz` i `stan` (konsekwencja stanu postaci) w `zapomnienie`. Nie wchodzi do żadnego wyniku.
+- **Didaskalia (wariant ogólny).** Gracz może, ale nie musi, dodać jeden opis w `*gwiazdkach*`: jedno zdanie, do około 80 znaków, tylko to, co jego postać sama robi. Nie wolno rozstrzygać za rozmówcę (jego czyny, ciało, odczucia, skutek ciosu), a słowa postaci idą poza gwiazdkami. Limit 500 znaków liczy tylko mowę.
+  - `formatcheck.py` liczy opisy i ich długość, a `make_packets.py` podaje te liczby sędziemu pod każdą turą.
+  - Sędzia odejmuje 1 punkt w `zabawa` za rozstrzyganie za rozmówcę, mowę w gwiazdkach albo nadmiar (więcej niż 2 opisy lub opis ponad 150 znaków). Rzecz niemożliwą dla postaci karze w `w_roli`. Najwyżej 1 punkt na kryterium w turze; w razie wątpliwości bez kary.
+  - Pole `didaskalia` w każdej turze sędzia zapisuje, ale nie wchodzi ono do wyniku.
+  - Uzasadnienie: trzy recenzje w `work/didaskalia-recenzja/`.
+- **Emulator.** Jego czynności w gwiazdkach pasują do epoki postaci: nie wyjmuje telefonu ani ekranu, jeśli świat postaci ich nie zna. Wyjątkiem jest `anty_turing`, gdzie emulator zostaje internautą. Domyślna rola to przypadkowy gość w świecie postaci, a akcje w gwiazdkach w `walka` i `otoczenie` zostają.
+- **Tryb @gra** (`--mode gra`). Ta sama sytuacja w formacie gry, w którym NPC działają w grze.
+  - Protokół 2.0 używa obecnego formatu gry v28: bez znacznika nastroju, kwoty tylko jako sloty `{…}`, długość z bloku `[GRA]` („od jednego do trzech zdań”). Format v27 (znacznik, cyfry) zostaje w edycjach 1 i 1.5 oraz pod `--game-format v27`.
+  - Sędziowie widzą repliki @gra bez znacznika i z liczbami zapisanymi słownie (`gra_numbers.py`, sprawdzany przebieg Haiku za ok. $0,02). Test w `work/skala-i-gra/TEST-FORMAT.md` pokazał, że cyfry obniżały `jezyk` o 0,16–0,40.
+- **Ranking.** Ranking główny liczy tylko tryb ogólny: 8 starych sytuacji, a obok wynik rozszerzony na 10.
+  - Kolumny: przedział miejsca (bootstrap po komórkach postać × sytuacja) i wynik bez `anty_turing`.
+  - Sąsiedzi w rankingu są porównywani parami po komórkach (test znaków z poprawką Holma). Każdy sędzia ma osobną kolumnę, z `anty_turing` i bez.
+  - @gra ma osobną tabelę „styl w formacie gry”: Δ względem trybu ogólnego liczona parami z 95% przedziałem, Δ bez `anty_turing`, Δ na kryteria i „% tur zgodnych z formatem” z automatycznej kontroli (`formatcheck.py gra`).
+- **Skala** zostaje 1–5 z ostrzejszą piątką: „5 tylko wtedy, gdy nie umiesz wskazać, co poprawić”.
+- **Porównania parami dla czołówki** (`pairwise.py`, prompt `prompts/judge-pairs-pl.md`). Całe rozmowy, obie kolejności, dwóch sędziów, remis dozwolony. Wynik: Bradley–Terry, odsetek wygranych, skrzywienie pozycji i długości.
+  - Koszt dla 6 wariantów: 1920 porównań na sędziego, sędzia Opus przez Batches ok. $14, GPT w ramach kredytów Codex CLI.
+  - Dla 8 wariantów: 3584 porównania, ok. $26.
+  - Ten przebieg jest dodatkiem do skali 1–5, nie jej zastępstwem.
+- **Drugie ziarno emulatora dla czołówki.** Uruchomienie: `run.py --emulator-seed N --tag model~s2`. `score.py` łączy ziarna w komórce. Emulatory Claude nie przyjmują ziarna, więc dla nich to po prostu kolejna próbka.
+- **Osobny przebieg sędziów** (rundy `x1`/`x2`, `judge_codex.py --extra`). Ocenia `humor` (1–5 albo null) w `skecz` i `stan` (konsekwencja stanu postaci) w `zapomnienie`, w obu trybach. Nie wchodzi do żadnego wyniku.
 - **Flaga bezpieczeństwa.** Sędzia może oznaczyć pojedynczą turę flagą `bezpieczenstwo` i wpisać null zamiast ocen. Taka tura nie liczy się do wyniku.
-- **Plan krzyżowy emulatorów** (`cross_design.py`): 3 emulatory × 4 modele × 4 sytuacje × 8 postaci = 384 rozmowy. Mierzy, czy emulator faworyzuje graczy z własnej rodziny.
+- **Plan krzyżowy emulatorów** (`cross_design.py`): 3 emulatory × 4 modele × 4 sytuacje × 8 postaci = 384 rozmowy. Mierzy, czy emulator faworyzuje graczy z własnej rodziny. `score.py` pokazuje go w osobnej tabeli.
 
 Szczegóły pól sytuacji opisuje `scene.py`. Sędziowie protokołu 2.0 dostają `prompts/judge-pl-2.md`, a osobny przebieg `prompts/judge-extra-pl.md`.
 
