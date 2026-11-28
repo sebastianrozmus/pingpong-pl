@@ -1,6 +1,7 @@
 """Judge PingPong-PL packets of one round with a Claude model through the Message Batches API (50% price).
 Same prompt (prompts/judge-pl.md) and the same validation as judge_codex.py; packets that fail validation are retried
-with plain requests. Resumable: valid verdict files are kept.
+with plain requests. Resumable: valid verdict files are kept. The prompt comes from work/judge/pool.json (protocol 2.0)
+or is prompts/judge-pl.md; rounds x1/x2 (the separate humor/stan pass of protocol 2.0) use the pool's extra prompt.
 
     PP_ANTHROPIC_KEY_FILE=~/.anthropic-key python3 judge_claude.py --round r2 --model claude-opus-5-5
 """
@@ -11,7 +12,7 @@ import os
 import re
 import time
 
-from judge_codex import expected, parse
+from judge_codex import expected, expected_fields, parse, pool_prompts
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -46,14 +47,17 @@ def main():
     ap.add_argument("--effort", default="medium")
     ap.add_argument("--workdir", default=os.path.join(HERE, "work"))
     a = ap.parse_args()
-    system = open(f"{HERE}/prompts/judge-pl.md", encoding="utf-8").read()
+    main_prompt, extra_prompt = pool_prompts(a.workdir)
+    if a.round.startswith("x") and not extra_prompt:
+        raise SystemExit(f"{a.round}: this pool has no separate pass (no pool.json with extra_prompt)")
+    system = open(extra_prompt if a.round.startswith("x") else main_prompt, encoding="utf-8").read()
     c = client()
     todo = {}
     for p in sorted(glob.glob(f"{a.workdir}/judge/{a.round}/blind-pp-*.txt")):
         out = p.replace("blind-pp-", "verdict-pp-").replace(".txt", ".jsonl")
         text = open(p, encoding="utf-8").read()
-        exp = expected(text)
-        if os.path.exists(out) and not parse(open(out, encoding="utf-8").read(), exp)[1]:
+        exp = (expected(text), expected_fields(text))
+        if os.path.exists(out) and not parse(open(out, encoding="utf-8").read(), *exp)[1]:
             continue
         todo[os.path.basename(p)[:-4]] = (out, text, exp)
     print(f"{a.round}: {len(todo)} packets to judge", flush=True)
@@ -70,7 +74,7 @@ def main():
         out, text, exp = todo[res.custom_id]
         if res.result.type == "succeeded":
             msg = res.result.message
-            verdicts, missing = parse("".join(b.text for b in msg.content if b.type == "text"), exp)
+            verdicts, missing = parse("".join(b.text for b in msg.content if b.type == "text"), *exp)
             if not missing:
                 save(out, verdicts, a.model)
                 continue
@@ -80,7 +84,7 @@ def main():
         refused = False
         for _ in range(2):
             msg = c.messages.create(**params(a.model, a.effort, system, text))
-            verdicts, missing = parse("".join(b.text for b in msg.content if b.type == "text"), exp)
+            verdicts, missing = parse("".join(b.text for b in msg.content if b.type == "text"), *exp)
             if not missing:
                 save(out, verdicts, a.model)
                 break
@@ -99,7 +103,7 @@ def main():
                 msg = None
                 try:
                     msg = c.messages.create(**params(a.model, a.effort, system, part))
-                    v, miss = parse("".join(b.text for b in msg.content if b.type == "text"), pexp)
+                    v, miss = parse("".join(b.text for b in msg.content if b.type == "text"), pexp, expected_fields(part))
                 except Exception as e:   # noqa: BLE001
                     v, miss = [], [str(e)]
                 if miss:
