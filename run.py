@@ -96,11 +96,29 @@ def post(url, body, headers=None, timeout=600, tries=6):
         time.sleep(5 * (i + 1))
 
 
-def ollama_chat(model, messages, options, fmt=None):
+THINK_RE = re.compile(r"<think>.*?(</think>|$)|^.*?</think>", re.S)
+NO_THINK_FLAG = []
+
+
+def ollama_chat(model, messages, options, fmt=None, think=None):
     body = {"model": model, "messages": messages, "stream": False, "options": options}
     if fmt:
         body["format"] = fmt
-    return post(OLLAMA + "/api/chat", body, tries=2 if fmt else 6)["message"]["content"].strip()
+    if think is not None and not NO_THINK_FLAG:
+        body["think"] = think
+    try:
+        text = post(OLLAMA + "/api/chat", body, tries=2 if fmt else 6)["message"]["content"]
+    except urllib.error.HTTPError as e:
+        if e.code != 400 or "think" not in body:
+            raise
+        # Ollama refuses the think flag for a model it does not see as a reasoning model: send no flag from now on,
+        # rely on cutting <think> blocks below
+        NO_THINK_FLAG.append(1)
+        body.pop("think")
+        text = post(OLLAMA + "/api/chat", body, tries=2 if fmt else 6)["message"]["content"]
+    if think is False:   # --think off: any reasoning block that still reaches the reply is cut out
+        text = THINK_RE.sub("", text)
+    return text.strip()
 
 
 def openai_chat(url, model, messages, **extra):
@@ -238,6 +256,9 @@ def main():
                     help="player reply limit for local/OpenAI-compatible players (default: 300 in protocol 1, 2048 in 1.5)")
     ap.add_argument("--protocol", choices=["1", "1.5"], default="1",
                     help="1 = edition 1 as published; 1.5 = length budget in the prompt, repaired emulator, no reply cut-off")
+    ap.add_argument("--think", choices=["default", "off"], default="default",
+                    help="local Ollama player: off = request without reasoning (think=false) and cut any <think> block "
+                         "from the reply (for reasoning models such as Bielik v3.2); default = no think flag sent")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--chars", default="")
     ap.add_argument("--situations", default="")
@@ -283,12 +304,15 @@ def main():
                     reply = openai_chat(args.player_url, args.player, [{"role": "system", "content": system}] + seen,
                                         temperature=0.7, top_p=0.9, max_tokens=args.max_tokens)
                 else:
-                    reply = ollama_chat(args.player, [{"role": "system", "content": system}] + seen, popts)
+                    reply = ollama_chat(args.player, [{"role": "system", "content": system}] + seen, popts,
+                                        think=False if args.think == "off" else None)
                 messages.append({"role": "assistant", "content": reply})
             rec = {"id": did, "char": c["id"], "situation": s["id"], "model": args.tag, "player": args.player, "backend": args.backend,
                    "interrogator": args.interrogator_model + (" @" + args.interrogator_url if args.interrogator_url else ""),
                    "seed": args.seed, "mode": args.mode, "api_refusal": refused or any(m["content"] == "[ODMOWA API]" for m in messages), "messages": messages, "secs": round(time.time() - t0, 1),
                    "protocol": args.protocol, "max_tokens": args.max_tokens, "emulator_repairs": args.emu_stats}
+            if args.think != "default":
+                rec["think"] = args.think
             with open(out, "a", encoding="utf-8") as fh:
                 fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
             print(f"{did}: {s['num_turns']} turns, {rec['secs']} s", flush=True)
