@@ -24,8 +24,10 @@ import json
 import math
 import os
 import random
-from collections import defaultdict
+import re
+from collections import Counter, defaultdict
 
+import formatcheck
 import scene
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -189,32 +191,54 @@ def main():
         sc["n_judges"] = len(rs)
         sc["main"] = k["situation"] not in new_sits
         final[pid] = sc
+    # Ranking structure (edition 2): the main ranking is general mode only; @gra variants go to their own table ("styl w
+    # formacie gry"); cross-design tags (model~emu-X) only to the cross table; a second emulator seed (model~s2) is merged
+    # into its model, and cell-level analyses average the seeds of a cell.
+    modes = run_modes(a.workdir)
     by_model = defaultdict(list)
+    cross = defaultdict(list)
     for pid, sc in final.items():
-        by_model[key[pid]["model"]].append((pid, sc))
+        tag = key[pid]["model"]
+        (cross if "~emu-" in tag else by_model)[canon(tag) if "~emu-" not in tag else tag].append((pid, sc))
     has_new = any(not sc["main"] for sc in final.values())
     main_of = lambda m: [(p, s) for p, s in by_model[m] if s["main"]]
-    order = sorted(by_model, key=lambda m: -(mean([s["wynik"] for _, s in main_of(m)]) or 0))
+    is_gra = lambda m: modes.get(m, ("gra" if "@gra" in m else "ogolny", None))[0] == "gra"
+    rank = lambda m: -(mean([s["wynik"] for _, s in main_of(m)]) or 0)
+    general = sorted((m for m in by_model if not is_gra(m)), key=rank)
+    gra_models = sorted((m for m in by_model if is_gra(m)), key=rank)
+    order = general + gra_models
+    cells = cell_values(by_model, key)
+    ranges = rank_ranges(general, cells)
     title = "Main score (edition-1 situations" + (f"; extended = all {len({k['situation'] for k in key.values()})} situations" if has_new else "") + "):"
     head = []
     if W:
         head = ["Weights: " + ", ".join(f"{c}={fmt_w(W[c])}" for c in CRIT + EXTRA if c in CRIT or W[c] > 0) +
                 " (wynik = weighted mean of the criteria; official score uses equal weights of w_roli, zabawa, jezyk)", ""]
+    title = title.replace("Main score (", "Main ranking (general mode only; ")
     lines = head + [title, "",
-             "| model | n | w_roli | zabawa | jezyk | **wynik** | 95% CI | " + ("rozszerzony (n) | " if has_new else "") +
-             "odmowy API | flagi sędziów (1/2 sędziów) | tury z flagą bezpieczeństwa |",
-             "|---|---|---|---|---|---|---|" + ("---|" if has_new else "") + "---|---|---|"]
-    for m in order:
+             "| model | n | w_roli | zabawa | jezyk | **wynik** | 95% CI | miejsce (95%) | bez anty_turing | " +
+             ("rozszerzony (n) | " if has_new else "") + "odmowy API | flagi sędziów (1/2 sędziów) | tury z flagą bezpieczeństwa |",
+             "|---|---|---|---|---|---|---|---|---|" + ("---|" if has_new else "") + "---|---|---|"]
+    for m in general:
         lst = main_of(m)
         if not lst:
             continue
         avg = lambda c, L=lst: sum(s[c] for _, s in L) / len(L)
         lo, hi = boot_ci([s["wynik"] for _, s in lst])
         ext = by_model[m]
+        no_at = [s["wynik"] for p, s in lst if key[p]["situation"] != "anty_turing"]
+        r = ranges.get(m)
         lines.append(f"| {m} | {len(lst)} | {avg('w_roli'):.2f} | {avg('zabawa'):.2f} | {avg('jezyk'):.2f} | **{avg('wynik'):.2f}** | "
-                     f"{lo:.2f}–{hi:.2f} | " + (f"{avg('wynik', ext):.2f} ({len(ext)}) | " if has_new else "") +
+                     f"{lo:.2f}–{hi:.2f} | {f'{r[0]}–{r[1]}' if r else '—'} | {fmt(mean(no_at))} | " +
+                     (f"{avg('wynik', ext):.2f} ({len(ext)}) | " if has_new else "") +
                      f"{sum(s['odmowa'] for _, s in ext)} | "
-                     f"{sum(s['flaga'] == 1 for _, s in ext)} / {sum(s['flaga'] >= 2 for _, s in ext)} | {safety[m]} |")
+                     f"{sum(s['flaga'] == 1 for _, s in ext)} / {sum(s['flaga'] >= 2 for _, s in ext)} | "
+                     f"{sum(safety[t] for t in safety if canon(t) == m)} |")
+    seeds = sorted({key[p]["model"] for p in key if re.search(r"~s\d+$", key[p]["model"])})
+    if seeds:
+        lines.append(f"Second emulator seed merged into its model: {', '.join(seeds)} (cell analyses average the seeds).")
+    lines += paired_table(general, cells)
+    lines += gra_table(a.workdir, gra_models, by_model, main_of, cells, key)
     sits = sorted({k["situation"] for k in key.values()}, key=lambda s: (s in new_sits, s))
     lines += ["", "Per situation (final score" + ("; edition-2 situations last" if has_new else "") + "):", "",
               "| model | " + " | ".join(sits) + " |", "|---|" + "---|" * len(sits)]
@@ -222,11 +246,13 @@ def main():
         cells = [fmt(mean([sc["wynik"] for pid, sc in by_model[m] if key[pid]["situation"] == s])) for s in sits]
         lines.append(f"| {m} | " + " | ".join(cells) + " |")
     judges = sorted({j for rs in per.values() for _, _, j in rs.values()})
-    lines += ["", "Per judge (final score, main situations):", "", "| model | " + " | ".join(judges) + " |", "|---|" + "---|" * len(judges)]
+    lines += ["", "Per judge (final score, main situations; with and without anty_turing):", "",
+              "| model | " + " | ".join(judges) + " | " + " | ".join(f"{j} bez anty_turing" for j in judges) + " |",
+              "|---|" + "---|" * (2 * len(judges))]
     for m in order:
-        cells = [fmt(mean([combine(s, W) for pid, _ in main_of(m) for s, _, jj in per[pid].values() if jj == j]))
-                 for j in judges]
-        lines.append(f"| {m} | " + " | ".join(cells) + " |")
+        row = [fmt(mean([combine(s, W) for pid, _ in main_of(m) for s, _, jj in per[pid].values() if jj == j and
+                         (keep_at or key[pid]["situation"] != "anty_turing")])) for keep_at in (True, False) for j in judges]
+        lines.append(f"| {m} | " + " | ".join(row) + " |")
     both = [pid for pid, rs in per.items() if "r1" in rs and "r2" in rs]
     if both:
         x = [combine(per[p]["r1"][0], W) for p in both]
@@ -253,12 +279,159 @@ def main():
             p = sign_p(w, l)
             lines.append(f"- {m}: better {w} / worse {l} / tie {t}, " + ("p<0.001" if p < 0.001 else f"p={p:.3f}"))
     lines += extra_table(a.workdir, key, order, final)
-    lines += length_table(a.workdir, order, a.budget)
+    lines += didaskalia_table(a.workdir, key, general)
+    lines += cross_table(cross, key)
+    lines += length_table(a.workdir, [t for t in dict.fromkeys(k["model"] for k in key.values())
+                                      if not is_gra(canon(t)) and "~emu-" not in t], a.budget)
     text = "\n".join(lines)
     print(text)
     if a.out:
         os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
         open(a.out, "w", encoding="utf-8").write(text + "\n")
+
+
+def canon(tag):
+    """model~s2 (second emulator seed) -> model."""
+    return re.sub(r"~s\d+$", "", tag)
+
+
+def run_modes(workdir):
+    """tag -> (mode, game format) from the first record of work/out/<tag>.jsonl."""
+    out = {}
+    for f in glob.glob(f"{workdir}/out/*.jsonl"):
+        with open(f, encoding="utf-8") as fh:
+            line = fh.readline()
+        if line.strip():
+            d = json.loads(line)
+            out[os.path.basename(f)[:-6]] = (d.get("mode", "ogolny"), formatcheck.game_format(d) if d.get("mode") == "gra" else None)
+    return out
+
+
+def cell_values(by_model, key):
+    """model -> {(char, situation): {crit: value}} for main situations, averaged over the seeds of a cell."""
+    out = {}
+    for m, lst in by_model.items():
+        acc = defaultdict(list)
+        for p, s in lst:
+            if s["main"]:
+                acc[(key[p]["char"], key[p]["situation"])].append(s)
+        out[m] = {c: {k: mean([s[k] for s in v]) for k in CRIT + ("wynik",)} for c, v in acc.items()}
+    return out
+
+
+def rank_ranges(models, cells, n=2000, seed=11):
+    """95% range of each model's place, bootstrapping (character, situation) cells jointly for all models."""
+    common = sorted(set.intersection(*(set(cells[m]) for m in models))) if models else []
+    if len(models) < 2 or not common:
+        return {}
+    rng = random.Random(seed)
+    places = defaultdict(list)
+    for _ in range(n):
+        sample = [rng.choice(common) for _ in common]
+        means = {m: sum(cells[m][c]["wynik"] for c in sample) for m in models}
+        for i, m in enumerate(sorted(models, key=lambda x: -means[x]), 1):
+            places[m].append(i)
+    return {m: (sorted(v)[int(0.025 * n)], sorted(v)[int(0.975 * n) - 1]) for m, v in places.items()}
+
+
+def holm(ps):
+    """Holm-adjusted p-values, same order as given."""
+    order = sorted(range(len(ps)), key=lambda i: ps[i])
+    adj, running = [0.0] * len(ps), 0.0
+    for k, i in enumerate(order):
+        running = max(running, min(1.0, (len(ps) - k) * ps[i]))
+        adj[i] = running
+    return adj
+
+
+def paired(cells, a, b, crit="wynik", drop=()):
+    """Paired differences a - b over the common (character, situation) cells: (mean, ci lo, ci hi, wins, losses, n)."""
+    common = [c for c in cells[a] if c in cells[b] and c[1] not in drop]
+    if not common:
+        return None
+    d = [cells[a][c][crit] - cells[b][c][crit] for c in common]
+    lo, hi = boot_ci(d)
+    return mean(d), lo, hi, sum(x > 0 for x in d), sum(x < 0 for x in d), len(d)
+
+
+def paired_table(models, cells):
+    """Neighbours in the main ranking: paired difference per (character, situation), bootstrap CI, sign test, Holm."""
+    rows = [(a, b, paired(cells, a, b)) for a, b in zip(models, models[1:])]
+    rows = [r for r in rows if r[2]]
+    if not rows:
+        return []
+    adj = holm([sign_p(r[2][3], r[2][4]) for r in rows])
+    lines = ["", "Neighbours in the main ranking (paired by character x situation, main situations; sign test, Holm-adjusted):", "",
+             "| pair | Δ wynik | 95% CI | better / worse | n cells | p (Holm) |", "|---|---|---|---|---|---|"]
+    for (a, b, (d, lo, hi, w, l, n)), p in zip(rows, adj):
+        lines.append(f"| {a} − {b} | {d:+.3f} | {lo:+.3f}…{hi:+.3f} | {w} / {l} | {n} | {'<0.001' if p < 0.001 else f'{p:.3f}'} |")
+    return lines
+
+
+def gra_table(workdir, gra_models, by_model, main_of, cells, key):
+    """@gra: style in the game format. Not part of the main ranking. Δ = @gra − general, paired by cell."""
+    if not gra_models:
+        return []
+    fmt_check = formatcheck.game_table(workdir)
+    lines = ["", "@gra: styl w formacie gry (outside the main ranking; Δ = @gra − general, paired by character x situation, main situations):", "",
+             "| model | format | general | @gra | Δ | 95% CI | Δ bez anty_turing | Δ w_roli | Δ zabawa | Δ jezyk | % tur zgodnych z formatem |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for g in gra_models:
+        base = g.replace("@gra", "")
+        gw = mean([s["wynik"] for _, s in main_of(g)])
+        bw = mean([s["wynik"] for _, s in main_of(base)]) if base in by_model else None
+        fc = fmt_check.get(g)
+        fcell = f"{fc[2]:.0f}%{' ⚠' if fc[2] < 90 else ''}" if fc else "—"
+        if base in cells and g in cells and (d := paired(cells, g, base)):
+            dd = paired(cells, g, base, drop=("anty_turing",))
+            crit = [paired(cells, g, base, crit=c)[0] for c in CRIT]
+            lines.append(f"| {g} | {fc[0] if fc else '—'} | {fmt(bw)} | {fmt(gw)} | {d[0]:+.2f} | {d[1]:+.2f}…{d[2]:+.2f} | "
+                         f"{dd[0]:+.2f} | " + " | ".join(f"{x:+.2f}" for x in crit) + f" | {fcell} |")
+        else:
+            lines.append(f"| {g} | {fc[0] if fc else '—'} | {fmt(bw)} | {fmt(gw)} | — | — | — | — | — | — | {fcell} |")
+    return lines
+
+
+def didaskalia_table(workdir, key, models):
+    """Judges' "didaskalia" flags (recorded, not scored), per model, share of flagged turns."""
+    vals = ("brak", "ok", "za_rozmowce", "mowa", "nadmiar", "poza_swiatem", "narracja")
+    cnt = defaultdict(Counter)
+    for pid, rs in read_verdicts(workdir, key, "r").items():
+        for v, _ in rs.values():
+            for t in v["tury"]:
+                if "didaskalia" in t:
+                    cnt[canon(key[pid]["model"])][t["didaskalia"] if t["didaskalia"] in vals else "inne"] += 1
+    if not cnt:
+        return []
+    lines = ["", "Stage directions as flagged by the judges (not scored; share of judged turns):", "",
+             "| model | turns | " + " | ".join(vals) + " | inne |", "|---|---|" + "---|" * (len(vals) + 1)]
+    for m in models:
+        c = cnt.get(m)
+        if c:
+            n = sum(c.values())
+            lines.append(f"| {m} | {n} | " + " | ".join(f"{100 * c[v] / n:.0f}%" for v in vals + ("inne",)) + " |")
+    return lines
+
+
+def cross_table(cross, key):
+    """Cross-design (cross_design.py): main-situation score per tested model x emulator."""
+    if not cross:
+        return []
+    cell = {}
+    for tag, lst in cross.items():
+        player, emu = tag.split("~emu-")
+        v = [s["wynik"] for _, s in lst if s["main"]]
+        if v:
+            cell[(player, emu)] = mean(v)
+    players = sorted({p for p, _ in cell})
+    emus = sorted({e for _, e in cell})
+    lines = ["", "Cross-design: score by emulator (rows: tested model; Δ = cell − row mean):", "",
+             "| model | " + " | ".join(emus) + " |", "|---|" + "---|" * len(emus)]
+    for p in players:
+        row = [cell.get((p, e)) for e in emus]
+        rm = mean([x for x in row if x is not None])
+        lines.append(f"| {p} | " + " | ".join("—" if x is None else f"{x:.2f} ({x - rm:+.2f})" for x in row) + " |")
+    return lines
 
 
 def extra_conv(workdir, key):
