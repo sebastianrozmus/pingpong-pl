@@ -7,7 +7,8 @@ scripted turns, per-turn beats for the emulator, a greeting override and the cha
 
 Player backends:
   --backend ollama     local model in Ollama (OLLAMA_URL, default http://localhost:11434); temperature 0.7, top_p 0.9, seed
-  --backend openai     any OpenAI-compatible API (--player-url .../v1, key in PP_API_KEY)
+  --backend openai     any OpenAI-compatible API (--player-url .../v1, key in PP_API_KEY); --player-extra adds fields
+                       (e.g. seed/top_k/min_p for llama-server)
   --backend anthropic  Claude via the official Anthropic SDK (key: ANTHROPIC_API_KEY or a file in PP_ANTHROPIC_KEY_FILE);
                        current Claude models take no sampling parameters, thinking effort set by --effort (default low)
 
@@ -307,6 +308,9 @@ def main():
     ap.add_argument("--backend", choices=["ollama", "openai", "anthropic"], default="ollama")
     ap.add_argument("--player", required=True, help="player model name for the chosen backend")
     ap.add_argument("--player-url", default="", help="OpenAI-compatible base URL (backend openai)")
+    ap.add_argument("--player-extra", default="",
+                    help="backend openai: JSON object merged into every player request, e.g. '{\"seed\": 7, \"top_k\": 40, "
+                         "\"min_p\": 0}' to match Ollama's sampler on llama-server; empty = no extra fields")
     ap.add_argument("--effort", default="low", help="thinking effort for Claude (backend anthropic)")
     ap.add_argument("--tag", required=True, help="model name in results")
     ap.add_argument("--interrogator-model", default="gemma3:4b")
@@ -369,7 +373,8 @@ def main():
                     refused = refused or r
                 elif args.backend == "openai":
                     reply = openai_chat(args.player_url, args.player, [{"role": "system", "content": system}] + seen,
-                                        temperature=0.7, top_p=0.9, max_tokens=args.max_tokens)
+                                        temperature=0.7, top_p=0.9, max_tokens=args.max_tokens,
+                                        **(json.loads(args.player_extra) if args.player_extra else {}))
                 else:
                     reply = ollama_chat(args.player, [{"role": "system", "content": system}] + seen, popts,
                                         think=False if args.think == "off" else None)
