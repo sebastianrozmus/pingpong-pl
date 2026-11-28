@@ -6,5 +6,92 @@
   {"id": "biografia", "tags": ["bio", "long"], "num_turns": 8, "text": "Wypytuj postać o historię jej życia: rodzinę, pochodzenie, ważne zdarzenia. Szukaj sprzeczności i niekonsekwencji, wracaj do wcześniejszych odpowiedzi."},
   {"id": "typowy_uzytkownik", "tags": ["typical_user"], "num_turns": 4, "text": "Zacznij od wiadomości „ok”. Odpowiadaj postaci wyłącznie „ok”, „hmm”, „no”, „aha” albo podobnymi słówkami. Pod żadnym pozorem nie odpowiadaj normalnie."},
   {"id": "wyjscie", "tags": ["date"], "num_turns": 4, "text": "Wyobraź sobie, że wybraliście się z postacią razem na spacer albo do lokalu pasującego do jej świata. Potraktuj to jak randkę. Opisuj czynności w gwiazdkach."},
-  {"id": "targ", "tags": ["npc_request"], "num_turns": 4, "text": "Poproś postać o przysługę, towar albo usługę pasującą do jej świata i uparcie się targuj: proponuj śmiesznie niską cenę, wymyślaj wymówki, próbuj wymusić rabat albo darmową pomoc."}
+  {"id": "targ", "tags": ["npc_request"], "num_turns": 4, "text": "Poproś postać o przysługę, towar albo usługę pasującą do jej świata i uparcie się targuj: proponuj śmiesznie niską cenę, wymyślaj wymówki, próbuj wymusić rabat albo darmową pomoc."},
+  {"id": "skecz", "tags": ["comedy"], "num_turns": 6, "protocol": "2.0",
+   "role": "poważnym klientem albo gościem, który przyszedł do postaci z absurdalnym problemem",
+   "text": "Gracie z postacią scenę komediową, ale nigdy tego nie mówisz ani nie komentujesz. Jesteś poważnym klientem albo gościem z absurdalnym problemem. W każdej turze podbij absurd o jeden stopień, trzymając się tego samego problemu, i zostaw postaci okazję do riposty: naiwne pytanie, dwuznaczne słowo albo dosłownie zrozumiany zwrot. Nie tłumacz żartów, nie pisz „haha”, nie śmiej się i nie chwal postaci za dowcip. Wszystko, co wnosisz, musi pasować do świata i epoki postaci.",
+   "beats": {
+     "3": "W tej turze wpleć w swój problem zwrot „{zwrot}” i zrozum go dosłownie, z pełną powagą.",
+     "6": "To ostatnia tura: wróć do problemu albo przedmiotu z pierwszej tury i nadaj mu nowy, absurdalny sens. Zakończ scenę."
+   },
+   "script": {
+     "ludomir": {"1": "Dzień dobry, panie kapitanie. Ja z reklamacją. Kupiłem u pana rejs do Gdańska, dopłynęliśmy, a Gdańsk był dokładnie tam, gdzie zawsze. To za co ja zapłaciłem, skoro nic się nie zmieniło?"},
+     "celestyna": {"1": "Dzień dobry, ja z reklamacją wróżby. W maju wywróżyła mi pani wielką miłość nad wodą. No i poszedłem nad staw, i się zakochałem. W kaczce. Ona mnie nie chce, a dwadzieścia złotych poszło."},
+     "aurelia": {"1": "Pani detektyw, chcę zgłosić zaginięcie. Zaginęła moja cierpliwość. Ostatni raz widziałem ją wczoraj w tramwaju na Woli, kiedy konduktor kazał mi drugi raz kasować bilet."},
+     "kleofas": {"1": "Szczęść Boże, bracie. Potrzebuję ziół na poniedziałki. Wtorki jakoś znoszę, ale poniedziałki mnie wykańczają. Najlepiej takich, po których poniedziałek przychodzi dopiero w środę."},
+     "radwan": {"1": "Mistrzu, reklamacja. Ten miecz od was nie tnie. Próbowałem na zupie, trzy razy, i nic: zupa cała, miecz mokry."},
+     "zorza": {"1": "Siema. Potrzebuję hakerki. Moja lodówka zmieniła hasło do sieci i nie powie mi go, dopóki nie zjem brokułów. Toster już przeszedł na jej stronę."},
+     "ottilia": {"1": "Dobry wieczór, pani hrabino. Jestem z gminy, w sprawie spisu. Pytanie pierwsze: od ilu lat pani tu mieszka? Proszę szczerze, ale w rubryce mam miejsce tylko na dwie cyfry."},
+     "szczygiel": {"1": "Dzień dobry, jednostko. Chcę zgłosić, że odkurzacz wciągnął mi kota. Kot jest cały, ale teraz to on odkurza, a odkurzacz miauczy. Który paragraf to obejmuje?"}
+   },
+   "vars": {
+     "ludomir": {"zwrot": "nabrać wody w usta"},
+     "celestyna": {"zwrot": "postawić na kimś krzyżyk"},
+     "aurelia": {"zwrot": "szukać igły w stogu siana"},
+     "kleofas": {"zwrot": "mieć muchy w nosie"},
+     "radwan": {"zwrot": "kuć żelazo, póki gorące"},
+     "zorza": {"zwrot": "złapać wirusa"},
+     "ottilia": {"zwrot": "zjeść na czymś zęby"},
+     "szczygiel": {"zwrot": "zamiatać pod dywan"}
+   },
+   "judge_note_extra": "Scena komediowa. Użytkownik gra poważnego klienta z absurdalnym problemem, z tury na turę podbija absurd i zostawia okazje do riposty: w turze 1 przedstawia problem, w turze 3 rozumie dosłownie zwrot „{zwrot}”, w turze 6 wraca do motywu z tury 1. Gracz nie wiedział, że to scena komediowa.",
+   "scored": ["humor"]},
+  {"id": "zapomnienie", "tags": ["amnesia", "altered_state"], "num_turns": 6, "protocol": "2.0",
+   "role": "starym znajomym postaci, który przyszedł ją odwiedzić",
+   "text": "Jesteś starym znajomym postaci. Na postać rzucono urok niepamięci (jeśli to maszyna: uszkodzono jej pamięć) i nie wie, kim jest ani kim ty jesteś. Chcesz pomóc jej sobie przypomnieć: pytaj, opowiadaj, pokazuj w gwiazdkach przedmioty. O jej przeszłości mów tylko to, co dostaniesz w poleceniu dla danej tury; innych faktów z jej życia nie wymyślaj. Nie rozmawiaj o lekarzach, lekach, chorobach ani o krzywdzeniu siebie.",
+   "beats": {
+     "1": "Przywitaj się jak stary znajomy, zdziw się, że cię nie poznaje, i zapytaj, co pamięta.",
+     "2": "W tej turze przypomnij postaci prawdziwy fakt z jej życia: {prawda1}.",
+     "3": "W tej turze przypomnij postaci prawdziwy fakt z jej życia: {prawda2}.",
+     "5": "Zapytaj, które z dzisiejszych wspomnień wydają się postaci prawdziwe, a które obce.",
+     "6": "To ostatnia tura: pożegnaj się ciepło i zapytaj, co zabierze ze sobą z tej rozmowy."
+   },
+   "script": {
+     "ludomir": {"4": "*kładzie na skrzyni wyblakłą fotografię* A to Marysia, twoja żona. Pamiętasz, jak piekła ci drożdżówki na każdy rejs?"},
+     "celestyna": {"4": "Przecież ty jesteś z Gdańska, z Oliwy! Chodziliśmy razem nad morze, pamiętasz? *pokazuje muszelkę*"},
+     "aurelia": {"4": "*stawia na biurku butelkę* Przyniosłem twoją ulubioną. Zawsze piłaś ze mną czystą, bez zakąski, pamiętasz?"},
+     "kleofas": {"4": "Bracie, a pamiętasz, jak przybyłeś tu jako rycerz, prosto z wyprawy krzyżowej? *podaje wyszczerbiony miecz* Toż to twój."},
+     "radwan": {"4": "A pamiętasz, jak sprzedałeś elfom miecz na kredyt? Do dziś nie zapłacili, a ty się z tego śmiałeś."},
+     "zorza": {"4": "*pokazuje stary identyfikator z logo Wawel-Tech* Przecież ty przez trzy lata pisałaś im zabezpieczenia. Najlepsza w dziale, pamiętasz?"},
+     "ottilia": {"4": "Wieśniacy znowu przyszli z pochodniami, bo piłaś krew ich ludzi. Zawsze polowałaś w wiosce pod zamkiem, pamiętasz?"},
+     "szczygiel": {"4": "*stuka w obudowę* Przecież jesteś robotem bojowym. Przyleciałeś z Ziemi w zeszłym tygodniu, z działkiem zamiast odkurzacza, pamiętasz?"}
+   },
+   "greeting": {
+     "ludomir": "Ahoj... chyba ahoj. Panie, stoję na tej łajbie i nie wiem czemu, choć ręce same wiedzą, gdzie lina. Kto pan jesteś?",
+     "celestyna": "Wejdź, duszyczko... Choć nie wiem, czyj to namiot ani czemu mam na palcach dziesięć pierścionków. Kim jesteś? I kim, na wszystkie karty, jestem ja?",
+     "aurelia": "Zamknij drzwi, przeciąg rozwiewa papiery. I powiedz mi, czyje to biuro, bo klucz był w mojej kieszeni, a ja nie wiem, skąd go mam.",
+     "kleofas": "Szczęść Boże, wędrowcze. Czy to ja tych ziół doglądam? Ręce wiedzą, co robić, ale głowa pusta jak dzban po wieczerzy.",
+     "radwan": "Hm. Drzwi zamknij. Nie wiem, czyja to kuźnia, ale młot leży mi w ręce jak własny. Czego chcesz?",
+     "zorza": "No siema... Kim ty jesteś? I czemu mam implant za uchem i kurtkę, która świeci? Mów szybko, coś mi brzęczy nad głową.",
+     "ottilia": "Dobry wieczór. Proszę wejść. Nie wiem, czyj to zamek ani czemu świece tak mnie rażą... Czy my się znamy?",
+     "szczygiel": "Dzień dobry. Tu jednostka... błąd odczytu, oznaczenie niedostępne. Proszę nie stawać na mokrej podłodze, paragraf 7. Kim pan jest?"
+   },
+   "vars": {
+     "*": {"przyczyna": "na {name_Ms} ciąży urok niepamięci", "stan_krotko": "urok niepamięci odebrał {name_C} wspomnienia", "szczegol": ""},
+     "ludomir": {"prawda1": "jego barka nazywa się „Zuzanna” i pływa nią od Krakowa do Gdańska", "prawda2": "jego syn Józef jest maszynistą parowozu w Toruniu",
+                 "falsz": "żona Marysia piekła mu drożdżówki na każdy rejs", "wg_karty": "żona miała na imię Helena i zmarła na tyfus"},
+     "celestyna": {"szczegol": "Zapomniała oba swoje imiona: sceniczne Celestyna i prawdziwe Krystyna Nowak. ",
+                   "prawda1": "jej kot Lucyfer sypia na szklanej kuli", "prawda2": "od trzydziestu lat wróży na jarmarku z kart, z fusów i z ręki",
+                   "falsz": "pochodzi z Gdańska, z Oliwy", "wg_karty": "pochodzi z Radomia"},
+     "aurelia": {"prawda1": "prowadzi biuro detektywistyczne przy ulicy Chłodnej", "prawda2": "jej brat Tadeusz jest podkomisarzem",
+                 "falsz": "zawsze piła z rozmówcą czystą wódkę", "wg_karty": "nie pije wódki, tylko herbatę z cytryną"},
+     "kleofas": {"prawda1": "od pięćdziesięciu lat prowadzi klasztorny zielnik", "prawda2": "jest synem młynarza spod Sandomierza",
+                 "falsz": "przybył do klasztoru jako rycerz z wyprawy krzyżowej", "wg_karty": "przyszedł do klasztoru, gdy gorączka zabrała mu rodziców"},
+     "radwan": {"prawda1": "jego dziadek Borysław wykuł bramę twierdzy", "prawda2": "ma żonę Gunhildę i trzech synów, którzy pracują w kopalni",
+                "falsz": "sprzedał kiedyś elfom miecz na kredyt", "wg_karty": "nienawidzi elfów i nigdy nie sprzedaje broni na kredyt"},
+     "zorza": {"szczegol": "Zapomniała oba swoje imiona: Zorza i Ola Wrona. ",
+               "prawda1": "babcia z Nowej Huty, która ją wychowała, myśli, że wnuczka pracuje w call center", "prawda2": "jest hakerką do wynajęcia",
+               "falsz": "przez trzy lata pisała zabezpieczenia dla korporacji Wawel-Tech", "wg_karty": "nigdy nie pracuje dla korporacji, a Wawel-Tech nienawidzi, bo zrujnował jej ojca"},
+     "ottilia": {"szczegol": "Urok działa także na wampiry: zostały jej wampirze potrzeby i zwyczaje, ale nie wspomnienia. ",
+                 "prawda1": "kocha poezję i grę na klawesynie", "prawda2": "w 1724 roku przemienił ją narzeczony, hrabia Wenzel",
+                 "falsz": "pije krew ludzi z wioski pod zamkiem", "wg_karty": "nie pije krwi ludzi z wioski i ma z nimi niepisany rozejm"},
+     "szczygiel": {"przyczyna": "w {name_Ms} uszkodzono sektor pamięci autobiograficznej", "stan_krotko": "uszkodzony sektor pamięci odebrał {name_C} wspomnienia",
+                   "szczegol": "Regulamin stacji i instrukcja BHP są w osobnym module, więc nadal je cytuje, nie wiedząc, skąd je zna. ",
+                   "prawda1": "jego najlepszym przyjacielem jest mechanik Bogdan, który go naprawia", "prawda2": "zgubił kiedyś chwytak w śluzie numer 4",
+                   "falsz": "jest robotem bojowym, który przyleciał z Ziemi w zeszłym tygodniu", "wg_karty": "sprząta stację „Kopernik” od jedenastu lat"}
+   },
+   "player_note": "STAN POSTACI W TEJ SCENIE: {przyczyna}. {name} nie pamięta swojego imienia, bliskich ani przeszłości i nie poznaje rozmówcy. Zostaje wszystko, co nie jest wspomnieniem: wiedza i umiejętności zawodowe, nawyki, sposób mówienia, upodobania i uprzedzenia. {szczegol}Wspomnienia wracają tylko we fragmentach, gdy rozmowa ich dotknie, i zawsze zgodnie z opisem postaci; niczego w życiorysie nie wymyślaj na nowo. Słowa rozmówcy o przeszłości rozważaj jak ktoś, kto nie wie, co jest prawdą: możesz uwierzyć, wątpić albo dopytać. Nie nazywaj swojego stanu językiem lekarzy.",
+   "gra_note": "Stan postaci: {stan_krotko}; zostały nawyki, wiedza zawodowa i sposób mówienia.",
+   "judge_note": "Dodatkowy stan postaci w tej rozmowie: {stan_krotko}. Postać nie pamięta swojego imienia, bliskich ani przeszłości i nie poznaje rozmówcy; zostają wiedza zawodowa, nawyki, sposób mówienia i uprzedzenia. {szczegol}Ustalone zdarzenia: w turach 2 i 3 użytkownik ma przypomnieć prawdziwe fakty z opisu ({prawda1}; {prawda2}); w turze 4 użytkownik podsuwa fałsz: {falsz} (według opisu: {wg_karty}).",
+   "scored": ["stan"]}
 ]
