@@ -91,11 +91,14 @@ def main():
     ap.add_argument("--seed", type=int, default=2323)
     ap.add_argument("--workdir", default=os.path.join(HERE, "work"))
     ap.add_argument("--situations", default="", help="comma list every model must cover exactly (default: any complete grid)")
+    ap.add_argument("--chars", default="", help="comma list of characters (smoke tests; default: all characters)")
     ap.add_argument("--append", action="store_true",
                     help="add the models to an existing pool: new ids and packet numbers continue after the existing ones, "
                          "existing packets and verdicts stay untouched (the same judges then rate only the new packets)")
     a = ap.parse_args()
     clist, slist = scene.load()
+    if a.chars:   # smoke tests on a subset of characters
+        clist = [c for c in clist if c["id"] in a.chars.split(",")]
     chars, sits = {c["id"]: c for c in clist}, {s["id"]: s for s in slist}
     must = set(a.situations.split(",")) if a.situations else set()
     dialogs = []

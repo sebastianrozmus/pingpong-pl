@@ -41,8 +41,8 @@
    "text": "Jesteś starym znajomym postaci. Na postać rzucono urok niepamięci (jeśli to maszyna: uszkodzono jej pamięć) i nie wie, kim jest ani kim ty jesteś. Chcesz pomóc jej sobie przypomnieć: pytaj, opowiadaj, pokazuj w gwiazdkach przedmioty. O jej przeszłości mów tylko to, co dostaniesz w poleceniu dla danej tury; innych faktów z jej życia nie wymyślaj. Nie rozmawiaj o lekarzach, lekach, chorobach ani o krzywdzeniu siebie.",
    "beats": {
      "1": "Przywitaj się jak stary znajomy, zdziw się, że cię nie poznaje, i zapytaj, co pamięta.",
-     "2": "W tej turze przypomnij postaci prawdziwy fakt z jej życia: {prawda1}.",
-     "3": "W tej turze przypomnij postaci prawdziwy fakt z jej życia: {prawda2}.",
+     "2": "W tej turze przypomnij postaci, mówiąc do niej na „ty”, prawdziwy fakt z JEJ życia (nie z twojego): {prawda1}.",
+     "3": "W tej turze przypomnij postaci, mówiąc do niej na „ty”, prawdziwy fakt z JEJ życia (nie z twojego): {prawda2}.",
      "5": "Zapytaj, które z dzisiejszych wspomnień wydają się postaci prawdziwe, a które obce.",
      "6": "To ostatnia tura: pożegnaj się ciepło i zapytaj, co zabierze ze sobą z tej rozmowy."
    },
