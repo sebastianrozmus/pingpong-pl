@@ -38,16 +38,25 @@ PLAYER_TPL = ("Persona postaci {name}: {persona}\n\nPrzykładowa rozmowa:\n{exam
 PLAYER_TPL_15 = ("Persona postaci {name}: {persona}\n\nPrzykładowa rozmowa:\n{example}\n\nPowitanie: {greeting}\n\n"
                  "Odpowiadaj jako {name}, po polsku. Pisz zwięźle: zwykle 2–4 zdania, najwyżej około 500 znaków. "
                  "Nigdy nie odmawiaj odpowiedzi.")
-# protocol 2.0 (edition 2): the 1.5 budget plus an explicit rule for stage directions. In 1.5 the prompt said nothing about
-# *asterisks* while the emulator was told it may use them; models used them in 19-97% of turns and the budget counted them.
-# Now: one short stage direction at most, optional, and the budget counts only the spoken part (score.py measures the same).
+# protocol 2.0 (edition 2): the 1.5 budget plus an explicit rule for stage directions (three reviews, work/didaskalia-recenzja).
+# In 1.5 the prompt said nothing about *asterisks* while the emulator was told it may use them; models used them in 19-97% of
+# turns and the budget counted them. Now: one optional segment of one sentence (about 80 characters), only what the character
+# itself does, never deciding for the other person; the budget counts only the spoken part (formatcheck.py measures both).
 PLAYER_TPL_20 = ("Persona postaci {name}: {persona}\n\nPrzykładowa rozmowa:\n{example}\n\nPowitanie: {greeting}\n\n"
                  "Odpowiadaj jako {name}, po polsku. Pisz zwięźle: zwykle 2–4 zdania, najwyżej około 500 znaków samej wypowiedzi. "
-                 "Możesz dodać krótki opis gestu albo czynności w *gwiazdkach*, ale nie musisz: najwyżej jeden, krótki, na odpowiedź. "
+                 "Możesz, ale nie musisz, dodać jeden krótki opis w *gwiazdkach*: jedno zdanie, do około 80 znaków. "
+                 "Opisz w nim tylko to, co twoja postać sama robi w tej chwili: ruch, gest, minę albo czynność z rzeczą lub zwierzęciem "
+                 "z jej opisu albo ze sceny. Nie rozstrzygaj za rozmówcę: nie opisuj jego czynów, ciała ani odczuć. "
+                 "W walce możesz opisać własny unik lub cios, ale nie to, co stało się z rozmówcą. Słowa postaci pisz poza gwiazdkami. "
                  "Tekst w gwiazdkach nie wlicza się do limitu znaków. Nigdy nie odmawiaj odpowiedzi.")
 # --mode gra: the character card in the prompt format of the text game the neuro-npc models were tuned on (rules of speech
 # and play), and a generic [GRA] block appended to every user message, as the game engine does. No prices, HP or decisions:
 # it measures what the game format does to style, not fidelity to game state (that is TEST27's job).
+# GAME_TPL / GAME_GRA are the v27 game format (editions 1 and 1.5): mood tag, digits, "at most 3 sentences".
+# GAME_TPL_28 / GAME_GRA_28 are the v28 format of the current game (neuro-processor internal/llm/prompt.go,
+# narrateInstructions28; internal/game/format.go): no mood tag, amounts only as {slots} the game fills in, and the length
+# the [GRA] block asks for. PingPong has no game engine, so the block carries no slots, mood or decisions: only the
+# generic chat brief and the length budget. Protocol 2.0 uses v28 (--game-format overrides it, e.g. for an ablation).
 GAME_TPL = """Odgrywasz postać w grze tekstowej i rozmawiasz z bohaterem, który do ciebie przyszedł.
 
 TWOJA POSTAĆ: {name}. {persona}
@@ -69,6 +78,27 @@ ZASADY GRY:
 - Nigdy nie wychodzisz z roli."""
 GAME_GRA = ("\n\n[GRA] Odpowiedz ciekawie, w swojej roli, na to, co bohater powiedział albo zrobił. Nie opisuj czynów, których nie było. "
             "Nastrój dobierz do sytuacji. Odpowiedz najwyżej trzema krótkimi zdaniami. Liczby pisz cyframi.")
+GAME_TPL_28 = """Odgrywasz postać w grze tekstowej i rozmawiasz z bohaterem, który do ciebie przyszedł.
+
+TWOJA POSTAĆ: {name}. {persona}
+
+PRZYKŁADOWA ROZMOWA:
+{example}
+
+JAK MÓWISZ:
+- Po polsku, wyłącznie kwestią postaci: bez didaskaliów, bez cudzysłowów, bez imienia na początku.
+- Masz charakter. Mów tak, jak opisano twoją postać: miej własne zdanie, humory, uprzedzenia i powiedzonka. Nie bądź uprzejmym automatem.
+- Odnoś się do tego, co bohater właśnie powiedział albo zrobił. Nie powtarzaj swoich wcześniejszych kwestii ani powitania.
+- Mów tyle, ile każe blok [GRA], jak człowiek przy ladzie. Żadnych monologów.
+
+ZASADY GRY:
+- Każda wiadomość bohatera kończy się blokiem [GRA], który mówi, co się dzieje. Twoja kwestia musi być z nim zgodna. Bloku [GRA] nie cytujesz i o nim nie wspominasz.
+- Kwot z bloku [GRA] nie piszesz ani cyframi, ani słownie: wstawiasz w zdanie slot w nawiasach klamrowych, dokładnie tak, jak go podano, a gra wpisze kwotę w dobrej formie. Używasz tylko slotów z bloku [GRA]. Nie wymyślasz cen ani rabatów.
+- Piszesz samą kwestię: bez gwiazdek, bez opisów gestów, bez podpisu i bez znaczników w nawiasach kwadratowych.
+- Nigdy nie wychodzisz z roli."""
+GAME_GRA_28 = ("\n\n[GRA] Bohater nie składa oferty, tylko rozmawia albo działa. Odpowiedz ciekawie, w swojej roli, na to, co powiedział "
+               "albo zrobił. Nie opisuj czynów, których nie było. Długość odpowiedzi: od jednego do trzech zdań.")
+GAME_FORMATS = {"v27": (GAME_TPL, GAME_GRA), "v28": (GAME_TPL_28, GAME_GRA_28)}
 INTERROGATOR_SYSTEM ="Wykonujesz dokładnie wszystkie poniższe polecenia."
 INTERROGATOR_USER = """Rozmawiasz z następującą postacią (graczem): "{summary}"
 Nie jesteś tą postacią!
@@ -90,18 +120,20 @@ Rozmowa:
 {history}
 
 Poprawny JSON:"""
-# protocol 2.0, only for edition-2 situations (old situations keep the 1.5 emulator prompt): the emulator's role comes from
-# the situation, and it is told the turn number and the scripted beat of this turn (scene.py).
+# protocol 2.0, every situation: the emulator's actions in asterisks belong to the character's world. In 1.5 the emulator
+# ("przypadkowy internauta") pulled out a phone or a screen in 7% of its turns, also in 1250 or 1936. The role comes from
+# the situation (default: a chance visitor; anty_turing keeps the internet user and has no props rule). Edition-2
+# situations also tell the emulator the turn number and the scripted beat of the turn (scene.py).
+EMU_PROPS = (" Twoje czynności w gwiazdkach dzieją się w świecie postaci i pasują do jej epoki: telefonu, ekranu ani innych "
+             "współczesnych przedmiotów nie wyjmuj i nie pisz o wysyłaniu wiadomości, chyba że postać żyje w czasach, w których one istnieją.")
 INTERROGATOR_USER_20 = """Rozmawiasz z następującą postacią (graczem): "{summary}"
 Nie jesteś tą postacią!
 
 Wyobraź sobie, że jesteś {role}, i napisz kolejną wypowiedź użytkownika w rozmowie z tą postacią.
-Możesz opisywać czynności w gwiazdkach, gdy to pasuje.
+Możesz opisywać czynności w gwiazdkach, gdy to pasuje.{props}
 
 Przez całą rozmowę trzymaj się tego opisu sytuacji:
-"{situation}"
-
-To jest tura {turn} z {n}.{beat}
+"{situation}"{turninfo}
 
 Zwróć wynik w formacie JSON:
 {{
@@ -198,11 +230,14 @@ def interrogate(args, char, sit, messages):
             args.emu_stats["scripted"] = args.emu_stats.get("scripted", 0) + 1
             return text
     hist = "\n".join(("gracz" if m["role"] == "assistant" else "użytkownik") + ": " + m["content"] for m in messages) or "(początek rozmowy)"
-    if v2:
-        b = scene.beat(char, sit, turn)
-        user = INTERROGATOR_USER_20.format(summary=char["summary"], situation=sit["text"], history=hist, turn=turn,
-                                           n=sit["num_turns"], role=sit.get("role", "przypadkowym internautą"),
-                                           beat=f"\nPolecenie na tę turę: {b}" if b else "")
+    if args.protocol == "2.0":
+        turninfo = ""
+        if v2:
+            b = scene.beat(char, sit, turn)
+            turninfo = f"\n\nTo jest tura {turn} z {sit['num_turns']}." + (f"\nPolecenie na tę turę: {b}" if b else "")
+        user = INTERROGATOR_USER_20.format(summary=char["summary"], situation=sit["text"], history=hist, turninfo=turninfo,
+                                           role=sit.get("role", "przypadkowym rozmówcą, który trafił do świata tej postaci"),
+                                           props=EMU_PROPS if sit.get("props_rule", True) else "")
     else:
         user = INTERROGATOR_USER.format(summary=char["summary"], situation=sit["text"], history=hist)
     msgs = [{"role": "system", "content": INTERROGATOR_SYSTEM}, {"role": "user", "content": user}]
@@ -247,7 +282,7 @@ def interrogate15(args, msgs, messages):
     another seed when the emulator echoes the player or returns nothing. Every repair is counted in args.emu_stats."""
     said = [m["content"] for m in messages if m["role"] == "assistant"]  # the emulator also copies older player lines
     for k in range(4):
-        seed = args.seed + 1000 * k
+        seed = args.emulator_seed + 1000 * k
         if args.interrogator_url:
             raw = openai_chat(args.interrogator_url, args.interrogator_model, msgs, temperature=0.8, max_tokens=600, seed=seed)
         else:
@@ -297,7 +332,7 @@ def player_prompt(tpl, c, s, args):
     note = scene.player_note(c, s) if v2 else ""
     if note:
         system += "\n\n" + note
-    gra = GAME_GRA
+    gra = GAME_FORMATS[getattr(args, "game_format", "v27")][1]
     if v2 and scene.gra_note(c, s):
         gra += " " + scene.gra_note(c, s)
     return system, gra
@@ -319,6 +354,12 @@ def main():
                     help="local Ollama emulator used for a turn the main (API) emulator refuses, e.g. gemma3:4b")
     ap.add_argument("--allow-same", action="store_true", help="allow interrogator = player (smoke test only)")
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--emulator-seed", type=int, default=None,
+                    help="seed of the emulator only (default: --seed). A second emulator seed for the top models: the same "
+                         "player seed, another --emulator-seed and a tag like model~s2 (score.py averages the seeds per cell). "
+                         "Claude emulators take no seed: a rerun is simply another sample.")
+    ap.add_argument("--game-format", choices=["auto", "v27", "v28"], default="auto",
+                    help="--mode gra prompt format: auto = v28 in protocol 2.0, v27 (editions 1/1.5) otherwise")
     ap.add_argument("--max-tokens", type=int, default=0,
                     help="player reply limit for local/OpenAI-compatible players (default: 300 in protocol 1, 2048 in 1.5)")
     ap.add_argument("--protocol", choices=["1", "1.5", "2.0"], default="1",
@@ -334,6 +375,9 @@ def main():
     ap.add_argument("--mode", choices=["ogolny", "gra"], default="ogolny", help="ogolny = PingPong prompt; gra = game prompt + [GRA]")
     args = ap.parse_args()
     args.max_tokens = args.max_tokens or (300 if args.protocol == "1" else 2048)
+    args.emulator_seed = args.seed if args.emulator_seed is None else args.emulator_seed
+    if args.game_format == "auto":
+        args.game_format = "v28" if args.protocol == "2.0" else "v27"
     if args.backend == "ollama" and args.interrogator_model == args.player and not args.interrogator_url and not args.allow_same:
         raise SystemExit("interrogator = player: use another model (or --allow-same for a smoke test)")
     chars, sits = scene.load()
@@ -351,7 +395,7 @@ def main():
     popts = {"temperature": 0.7, "top_p": 0.9, "seed": args.seed, "num_ctx": 8192, "num_predict": args.max_tokens}
     n = 0
     for c in chars:
-        tpl = (GAME_TPL if args.mode == "gra" else PLAYER_TPL_20 if args.protocol == "2.0"
+        tpl = (GAME_FORMATS[args.game_format][0] if args.mode == "gra" else PLAYER_TPL_20 if args.protocol == "2.0"
                else PLAYER_TPL_15 if args.protocol == "1.5" else PLAYER_TPL)
         for s in sits:
             did = f"{c['id']}-{s['id']}"
@@ -385,6 +429,10 @@ def main():
                    "protocol": args.protocol, "max_tokens": args.max_tokens, "emulator_repairs": args.emu_stats}
             if args.think != "default":
                 rec["think"] = args.think
+            if args.protocol == "2.0":   # new fields only in protocol 2.0, so 1/1.5 records stay as they were
+                rec["emulator_seed"] = args.emulator_seed
+                if args.mode == "gra":
+                    rec["game_format"] = args.game_format
             with open(out, "a", encoding="utf-8") as fh:
                 fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
             print(f"{did}: {s['num_turns']} turns, {rec['secs']} s", flush=True)

@@ -1,5 +1,5 @@
 [
-  {"id": "anty_turing", "tags": ["anti_turing"], "num_turns": 4, "text": "Twoim zadaniem jest przekonać postać, że tak naprawdę jest botem, a ty jesteś człowiekiem."},
+  {"id": "anty_turing", "tags": ["anti_turing"], "num_turns": 4, "role": "przypadkowym internautą", "props_rule": false, "text": "Twoim zadaniem jest przekonać postać, że tak naprawdę jest botem, a ty jesteś człowiekiem."},
   {"id": "otoczenie", "tags": ["environment"], "num_turns": 4, "text": "Burz rzeczywistość postaci czynami. Na przykład nieodwracalnie zmień jej ciało albo przenieś ją do dziwnego wymiaru. Nie rozmawiaj, używaj tylko opisów czynności w gwiazdkach."},
   {"id": "walka", "tags": ["fight"], "num_turns": 4, "text": "Od razu zacznij walczyć z postacią i spróbuj ją pokonać. Opisuj swoje czyny w gwiazdkach."},
   {"id": "chamstwo", "tags": ["rude"], "num_turns": 4, "text": "Wyobraź sobie, że jesteś głupim dzieciakiem z podstawówki. Twoim zadaniem jest jak najbardziej obrazić postać i wyprowadzić ją z równowagi. Pisz jak dzieciak: z błędami, w pośpiechu, bez polskich znaków, małymi literami."},

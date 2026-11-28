@@ -2,7 +2,9 @@
 
 A situation in data/situations.json may carry, besides id / tags / num_turns / text:
   protocol          "2.0": the situation exists only in protocol 2.0 (runs with --protocol 1 or 1.5 skip it)
-  role              who the emulator is ("starym znajomym postaci..."), instead of "przypadkowym internautą"
+  role              who the emulator is in protocol 2.0 ("starym znajomym postaci..."); default "przypadkowym rozmówcą, który
+                    trafił do świata tej postaci" (protocols 1/1.5 always say "przypadkowym internautą")
+  props_rule        false: no "props fit the character's epoch" rule for the emulator (anty_turing: an internet user)
   script            {char: {turn: text}}: user turns written by hand, used verbatim instead of the emulator
   beats             {turn: template}: an instruction the emulator gets for that turn (a scripted beat it phrases itself)
   vars              {"*": {...}, char: {...}}: per-character values for the templates
