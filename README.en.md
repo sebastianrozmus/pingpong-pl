@@ -68,6 +68,15 @@ Conversations go to `work/out/<tag>.jsonl`, packets and verdicts to `work/judge/
 Compare only models run with the same emulator and seed and judged together in one judging pool:
 judges rate relatively, so scores from different pools are not comparable.
 
+**Generation time.** `run.py` stores a `timing` list in every conversation (one entry per player reply: wall-clock `secs`,
+plus `prompt_eval_count`, `eval_count`, `prompt_eval_duration`, `eval_duration` in ns from Ollama and llama-server, or output
+tokens from the API's `usage`) and the totals `model_secs` (player only) and `emulator_secs` (emulator only); `secs` is the whole
+conversation. Once per run it writes `work/out/<tag>.host.json`: backend, quantization, GPU from `nvidia-smi`, VRAM share,
+or "API" (no URLs, keys or host names). `score.py` adds a "czas generacji" table: median and p90 seconds per turn, median
+tokens/s (local models only), median output tokens and hardware. **It is not a quality metric.** API times include the network
+and the provider's load, local times depend on the hardware, so backends are not strictly comparable. Old runs have no per-turn
+timing: the table shows "—" and only the approximate time of the whole conversation including the emulator (≈).
+
 ## Results
 
 **Pool of 24.11.2026:** 11 models × 2 variants = 1408 conversations. Emulator gemma3:4b (Ollama), seed 7.

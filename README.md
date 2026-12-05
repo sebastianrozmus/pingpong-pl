@@ -62,6 +62,15 @@ Rozmowy trafiają do `work/out/<tag>.jsonl`, paczki i werdykty do `work/judge/`.
 Porównuj tylko modele z tym samym emulatorem i ziarnem, ocenione razem w jednej puli sędziowskiej.
 Sędziowie wystawiają oceny względnie, więc wyniki z różnych pul nie są porównywalne.
 
+**Czas generacji.** `run.py` zapisuje w każdej rozmowie listę `timing` (jeden wpis na replikę gracza: czas zegarowy `secs`,
+a dla Ollamy i llama-server także `prompt_eval_count`, `eval_count`, `prompt_eval_duration`, `eval_duration` w ns; dla API tokeny
+wyjścia z `usage`) oraz sumy `model_secs` (sam gracz) i `emulator_secs` (sam emulator); `secs` to cała rozmowa.
+Raz na przebieg trafia do `work/out/<tag>.host.json` opis zaplecza: backend, kwantyzacja, GPU z `nvidia-smi`, udział VRAM
+albo „API” (bez adresów, kluczy i nazw hostów). `score.py` dokłada tabelę „czas generacji”: mediana i p90 sekund na turę,
+mediana tok/s (tylko modele lokalne), mediana tokenów wyjścia i sprzęt. **To nie jest miara jakości.** Czasy API obejmują sieć
+i obciążenie dostawcy, czasy lokalne zależą od sprzętu, więc różnych backendów nie da się ściśle porównać. Stare przebiegi nie
+mają pomiaru na turę: tabela pokazuje „—” i tylko przybliżony czas całej rozmowy razem z emulatorem (≈).
+
 ## Wyniki
 
 **Pula z 24.11.2026:** 11 modeli × 2 warianty = 1408 rozmów. Emulator gemma3:4b (Ollama), ziarno 7.

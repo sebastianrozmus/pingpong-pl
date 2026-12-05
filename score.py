@@ -9,7 +9,8 @@ with a sign test.
 Edition 2 (protocol 2.0): the MAIN score is the 8 edition-1 situations (comparable within a pool with 1.5), the EXTENDED score
 adds the edition-2 situations (skecz, zapomnienie). The separate pass (rounds x1/x2: humor, stan) is reported apart and never
 enters either score. A length table shows reply length with and without stage directions (*...*) against the --budget
-counted on the spoken part only, as the protocol-2.0 player prompt says.
+counted on the spoken part only, as the protocol-2.0 player prompt says. A "czas generacji" table shows generation time per
+player turn (median, p90, local tokens/s, hardware): not a quality metric, see timing_table.
 
     python3 score.py --ref base --out results/results.md
     python3 score.py --weights w_roli=1,zabawa=2,jezyk=1      # weighted final score (default: equal weights, official)
@@ -149,6 +150,72 @@ def length_table(workdir, models, budget):
     return lines
 
 
+API_PREFIXES = ("claude-", "gpt-", "gemini-")
+
+
+def pct(v, q):
+    """Nearest-rank percentile (q in 0..1) of a non-empty list."""
+    s = sorted(v)
+    return s[max(0, math.ceil(q * len(s)) - 1)]
+
+
+def median(v):
+    s = sorted(v)
+    n = len(s)
+    return None if not n else s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
+
+
+def timing_stats(records, host_runs=()):
+    """Generation-time summary of one tag's conversations (run.py records) and its host info (<tag>.host.json).
+    Per player turn: wall seconds (median, p90), output tokens/s from the backend's own eval counters (local only),
+    output tokens. Old records without per-turn timing give only the conversation time with the emulator (secs)."""
+    turns = [t for r in records for t in r.get("timing") or []]
+    first = records[0] if records else {}
+    backend = first.get("backend", "ollama")
+    player = first.get("player", "")
+    api = backend == "anthropic" or player.startswith(API_PREFIXES) or any(h.get("kind") == "api" for h in host_runs)
+    hw = sorted({h.get("hardware", "—") + (f" ({h['residency']})" if h.get("residency") else "") for h in host_runs})
+    quant = sorted({h["quantization_level"] for h in host_runs if h.get("quantization_level")})
+    tps = [t["eval_count"] / (t["eval_duration"] / 1e9) for t in turns if t.get("eval_count") and t.get("eval_duration")]
+    secs = [t["secs"] for t in turns if isinstance(t.get("secs"), (int, float))]
+    out_tok = [t["out_tok"] for t in turns if t.get("out_tok")]
+    conv = [r["secs"] for r in records if isinstance(r.get("secs"), (int, float))]
+    label = ("API (llm_proxy)" if backend == "ollama" else f"{backend} (API)") if api else backend
+    return {"backend": label,
+            "hardware": "API" if api else (" / ".join(hw) if hw else "—"), "quant": ", ".join(quant) or "—",
+            "turns": len(secs), "med": median(secs), "p90": pct(secs, 0.9) if secs else None,
+            "tps": None if api else median(tps), "out_tok": median(out_tok),
+            "conv": median(conv), "approx": bool(conv) and not secs}
+
+
+def timing_table(workdir, models):
+    """"czas generacji": not a quality metric. API times include network and provider load; local times depend on the
+    hardware (shown); backends are not strictly comparable."""
+    rows = []
+    for m in models:
+        path = f"{workdir}/out/{m}.jsonl"
+        if not os.path.exists(path):
+            continue
+        with open(path, encoding="utf-8") as fh:
+            recs = [json.loads(l) for l in fh if l.strip()]
+        hp = f"{workdir}/out/{m}.host.json"
+        rows.append((m, timing_stats(recs, json.load(open(hp, encoding="utf-8")) if os.path.exists(hp) else [])))
+    if not rows:
+        return []
+    lines = ["", "Czas generacji (generation time per player turn; NOT a quality metric). API times include network latency and the "
+                 "provider's load; local times depend on the hardware column. Backends are not strictly comparable. tok/s = output "
+                 "tokens / the backend's own generation time (local Ollama / llama-server only; reasoning tokens included). "
+                 "„czas rozmowy” = the whole conversation incl. the emulator (≈ = old run without per-turn timing).", "",
+             "| model | backend | sprzęt | kwant. | tury z pomiarem | mediana s/turę | p90 s/turę | mediana tok/s | mediana tokenów wyjścia | "
+             "czas rozmowy z emulatorem (mediana s) |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
+    for m, s in rows:
+        conv = "—" if s["conv"] is None else f"{'≈' if s['approx'] else ''}{s['conv']:.0f}"
+        lines.append(f"| {m} | {s['backend']} | {s['hardware']} | {s['quant']} | {s['turns'] or '—'} | {fmt(s['med'], 1)} | "
+                     f"{fmt(s['p90'], 1)} | {fmt(s['tps'], 1)} | {fmt(s['out_tok'], 0)} | {conv} |")
+    return lines
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ref", default="", help="model for paired comparisons (default: none)")
@@ -283,6 +350,7 @@ def main():
     lines += cross_table(cross, key)
     lines += length_table(a.workdir, [t for t in dict.fromkeys(k["model"] for k in key.values())
                                       if not is_gra(canon(t)) and "~emu-" not in t], a.budget)
+    lines += timing_table(a.workdir, sorted({k["model"] for k in key.values() if "~emu-" not in k["model"]}))
     text = "\n".join(lines)
     print(text)
     if a.out:

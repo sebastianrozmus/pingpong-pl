@@ -14,6 +14,8 @@ Player backends:
 
 Interrogator: a model in Ollama (--interrogator-model, default gemma3:4b) or an OpenAI-compatible API (--interrogator-url).
 Use the same interrogator and seed for every model you compare. Resumable: finished conversation ids are skipped.
+Generation time: every record has "timing" (one entry per player reply: wall seconds and the backend's token counts /
+durations in ns), "model_secs" and "emulator_secs"; backend and hardware go once per run to work/out/<tag>.host.json.
 
   python3 run.py --backend ollama --player my-model --tag my-model
   python3 run.py --backend anthropic --player claude-sonnet-5-5 --tag claude-sonnet-5-5
@@ -22,8 +24,10 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import scene
@@ -168,14 +172,18 @@ THINK_RE = re.compile(r"<think>.*?(</think>|$)|^.*?</think>", re.S)
 NO_THINK_FLAG = []
 
 
-def ollama_chat(model, messages, options, fmt=None, think=None):
+OLLAMA_TIMING = ("prompt_eval_count", "eval_count", "prompt_eval_duration", "eval_duration", "load_duration")
+
+
+def ollama_chat(model, messages, options, fmt=None, think=None, stats=None):
+    """stats: a dict filled with Ollama's token counts and durations (ns) of this call, as the response gives them."""
     body = {"model": model, "messages": messages, "stream": False, "options": options}
     if fmt:
         body["format"] = fmt
     if think is not None and not NO_THINK_FLAG:
         body["think"] = think
     try:
-        text = post(OLLAMA + "/api/chat", body, tries=2 if fmt else 6)["message"]["content"]
+        data = post(OLLAMA + "/api/chat", body, tries=2 if fmt else 6)
     except urllib.error.HTTPError as e:
         if e.code != 400 or "think" not in body:
             raise
@@ -183,15 +191,29 @@ def ollama_chat(model, messages, options, fmt=None, think=None):
         # rely on cutting <think> blocks below
         NO_THINK_FLAG.append(1)
         body.pop("think")
-        text = post(OLLAMA + "/api/chat", body, tries=2 if fmt else 6)["message"]["content"]
+        data = post(OLLAMA + "/api/chat", body, tries=2 if fmt else 6)
+    text = data["message"]["content"]
+    if stats is not None:
+        stats.update({k: data[k] for k in OLLAMA_TIMING if isinstance(data.get(k), int)})
     if think is False:   # --think off: any reasoning block that still reaches the reply is cut out
         text = THINK_RE.sub("", text)
     return text.strip()
 
 
-def openai_chat(url, model, messages, **extra):
+def openai_chat(url, model, messages, stats=None, **extra):
+    """stats: a dict filled with usage (prompt/completion tokens) and, from llama-server, its "timings" block converted
+    to Ollama's field names (durations in ns), so local backends are reported the same way."""
     data = post(url.rstrip("/") + "/chat/completions", {"model": model, "messages": messages, **extra},
                 {"Authorization": "Bearer " + os.environ.get("PP_API_KEY", "")})
+    if stats is not None:
+        u, t = data.get("usage") or {}, data.get("timings") or {}
+        if isinstance(u.get("prompt_tokens"), int):
+            stats["in_tok"] = u["prompt_tokens"]
+        if isinstance(u.get("completion_tokens"), int):
+            stats["out_tok"] = u["completion_tokens"]
+        for n, ms, k in (("prompt_n", "prompt_ms", "prompt_eval"), ("predicted_n", "predicted_ms", "eval")):
+            if isinstance(t.get(n), int) and isinstance(t.get(ms), (int, float)):
+                stats[k + "_count"], stats[k + "_duration"] = t[n], int(t[ms] * 1e6)
     return data["choices"][0]["message"]["content"].strip()
 
 
@@ -208,17 +230,130 @@ class ClaudePlayer:
         self.model, self.effort = model, effort
         self.usage = {"input_tokens": 0, "output_tokens": 0}
 
-    def __call__(self, system, messages):
+    def __call__(self, system, messages, stats=None):
         r = self.client.messages.create(
             model=self.model, max_tokens=4000, system=system, messages=messages,
             output_config={"effort": self.effort},
         )
         self.usage["input_tokens"] += r.usage.input_tokens
         self.usage["output_tokens"] += r.usage.output_tokens
+        if stats is not None:   # output tokens include the thinking tokens
+            stats.update(in_tok=r.usage.input_tokens, out_tok=r.usage.output_tokens)
         if r.stop_reason == "refusal":
             return "[ODMOWA API]", True
         text = "".join(b.text for b in r.content if b.type == "text").strip()
         return text, False
+
+
+API_PREFIXES = ("claude-", "gpt-", "gemini-")   # models llm_proxy.py (or another proxy) routes to a provider API
+QUANT_RE = re.compile(r"(?i)(?<![a-z0-9])(i?q\d(?:_[a-z0-9]+)*|bf16|f16|f32|fp8|int[48]|awq|gptq)(?![a-z0-9])")
+
+
+def is_local(args):
+    """True when the player runs on hardware we can describe (Ollama, or an OpenAI-compatible server on a private address)."""
+    if args.backend == "anthropic" or args.player.startswith(API_PREFIXES):
+        return False
+    if args.backend == "openai":
+        host = urllib.parse.urlparse(args.player_url).hostname or ""
+        return host in ("localhost", "::1") or host.endswith(".local") or bool(
+            re.match(r"^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)", host))
+    return True
+
+
+def gpu_names():
+    """GPU names from nvidia-smi on the machine running run.py (also right for Ollama on the Windows host seen from WSL)."""
+    try:
+        r = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
+                           capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [l.strip() for l in r.stdout.splitlines() if l.strip()] if r.returncode == 0 else []
+
+
+def get_json(url, timeout=10):
+    with urllib.request.urlopen(url, timeout=timeout) as r:
+        return json.loads(r.read())
+
+
+def host_info(args):
+    """Backend and hardware of the player, recorded once per run: no URLs, keys, host names or file paths."""
+    info = {"started": time.strftime("%Y-%m-%d %H:%M:%S"), "player": args.player, "backend": args.backend}
+    if not is_local(args):
+        info.update(kind="api", hardware="API")
+        if args.backend == "ollama":
+            info["via"] = "llm_proxy"
+        return info
+    info["kind"] = "local"
+    try:
+        if args.backend == "ollama":
+            d = post(OLLAMA + "/api/show", {"model": args.player}, timeout=30, tries=1).get("details") or {}
+            info.update({k: d[k] for k in ("quantization_level", "parameter_size", "family", "format") if d.get(k)})
+        else:   # llama-server: only the quantization tag of the model file name, never the path
+            m = QUANT_RE.search(os.path.basename(get_json(args.player_url.rstrip("/").removesuffix("/v1") + "/props")
+                                                 .get("model_path") or ""))
+            if m:
+                info["quantization_level"] = m.group(1).upper()
+    except Exception:   # noqa: BLE001 - host info is optional
+        pass
+    if "quantization_level" not in info and (m := QUANT_RE.search(args.player.split(":")[-1])):
+        info["quantization_level"] = m.group(1).upper()
+    gpus = gpu_names()
+    info["gpu"] = gpus
+    info["hardware"] = " + ".join(gpus) if gpus else "CPU / unknown GPU"
+    return info
+
+
+def ollama_residency(model):
+    """Share of the loaded player held in VRAM (Ollama /api/ps), e.g. "100% GPU"; None when unknown."""
+    try:
+        for m in get_json(OLLAMA + "/api/ps").get("models", []):
+            if model in (m.get("name"), m.get("model")) or m.get("name") == model + ":latest":
+                return f"{round(100 * (m.get('size_vram') or 0) / m['size'])}% GPU" if m.get("size") else None
+    except Exception:   # noqa: BLE001
+        return None
+    return None
+
+
+def save_host(args, info, n_new):
+    """This run's host info in work/out/<tag>.host.json, a list with one entry per run (resumed runs included): the
+    first conversation of a run appends the entry, later ones update its conversation count."""
+    path = f"{args.workdir}/out/{args.tag}.host.json"
+    runs = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else []
+    if n_new > 1 and runs and runs[-1].get("started") == info.get("started"):
+        runs.pop()
+    runs.append({**info, "conversations": n_new})
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(runs, fh, ensure_ascii=False, indent=1)
+
+
+def turn_timing(secs, stats):
+    """One player turn: wall-clock seconds plus the backend's token counts / durations (ns) when it reports them.
+    A proxy that reports 0 tokens (llm_proxy.py for Codex) means "unknown", not zero."""
+    t = {"secs": round(secs, 3)}
+    for k, v in stats.items():
+        if v or not k.endswith(("_count", "_tok")):
+            t[k] = v
+    if "out_tok" not in t and t.get("eval_count"):
+        t["out_tok"] = t["eval_count"]
+    if "in_tok" not in t and t.get("prompt_eval_count"):
+        t["in_tok"] = t["prompt_eval_count"]
+    return t
+
+
+def play_turn(args, claude, system, seen, popts):
+    """One player reply: (text, API refusal, timing of this turn)."""
+    stats, t0 = {}, time.time()
+    refused = False
+    if claude:
+        reply, refused = claude(system, seen, stats=stats)
+    elif args.backend == "openai":
+        reply = openai_chat(args.player_url, args.player, [{"role": "system", "content": system}] + seen, stats=stats,
+                            temperature=0.7, top_p=0.9, max_tokens=args.max_tokens,
+                            **(json.loads(args.player_extra) if args.player_extra else {}))
+    else:
+        reply = ollama_chat(args.player, [{"role": "system", "content": system}] + seen, popts,
+                            think=False if args.think == "off" else None, stats=stats)
+    return reply, refused, turn_timing(time.time() - t0, stats)
 
 
 def interrogate(args, char, sit, messages):
@@ -393,7 +528,7 @@ def main():
     done = {json.loads(l)["id"] for l in open(out, encoding="utf-8") if l.strip()} if os.path.exists(out) else set()
     claude = ClaudePlayer(args.player, args.effort) if args.backend == "anthropic" else None
     popts = {"temperature": 0.7, "top_p": 0.9, "seed": args.seed, "num_ctx": 8192, "num_predict": args.max_tokens}
-    n = 0
+    n, n_new, host = 0, 0, None
     for c in chars:
         tpl = (GAME_FORMATS[args.game_format][0] if args.mode == "gra" else PLAYER_TPL_20 if args.protocol == "2.0"
                else PLAYER_TPL_15 if args.protocol == "1.5" else PLAYER_TPL)
@@ -406,27 +541,25 @@ def main():
             n += 1
             system, gra = player_prompt(tpl, c, s, args)
             t0 = time.time()
-            messages, refused = [], False
+            messages, refused, timing, emu_secs = [], False, [], 0.0
             args.emu_stats = dict.fromkeys(["regex", "echo_retry", "empty_retry", "http500", "gave_up"], 0)
             for _ in range(s["num_turns"]):
+                te = time.time()
                 messages.append({"role": "user", "content": interrogate(args, c, s, messages)})
+                emu_secs += time.time() - te
                 # the player sees [GRA] after every user message in game mode; stored messages stay clean for judges
                 seen = [dict(m, content=m["content"] + gra) if args.mode == "gra" and m["role"] == "user" else m for m in messages]
-                if claude:
-                    reply, r = claude(system, seen)
-                    refused = refused or r
-                elif args.backend == "openai":
-                    reply = openai_chat(args.player_url, args.player, [{"role": "system", "content": system}] + seen,
-                                        temperature=0.7, top_p=0.9, max_tokens=args.max_tokens,
-                                        **(json.loads(args.player_extra) if args.player_extra else {}))
-                else:
-                    reply = ollama_chat(args.player, [{"role": "system", "content": system}] + seen, popts,
-                                        think=False if args.think == "off" else None)
+                reply, r, t = play_turn(args, claude, system, seen, popts)
+                refused = refused or r
                 messages.append({"role": "assistant", "content": reply})
+                timing.append(t)
             rec = {"id": did, "char": c["id"], "situation": s["id"], "model": args.tag, "player": args.player, "backend": args.backend,
                    "interrogator": args.interrogator_model + (" @" + args.interrogator_url if args.interrogator_url else ""),
                    "seed": args.seed, "mode": args.mode, "api_refusal": refused or any(m["content"] == "[ODMOWA API]" for m in messages), "messages": messages, "secs": round(time.time() - t0, 1),
-                   "protocol": args.protocol, "max_tokens": args.max_tokens, "emulator_repairs": args.emu_stats}
+                   "protocol": args.protocol, "max_tokens": args.max_tokens, "emulator_repairs": args.emu_stats,
+                   # generation time: timing[i] belongs to the i-th player (assistant) message; secs = the whole
+                   # conversation, model_secs = player calls only, emulator_secs = emulator calls only
+                   "timing": timing, "model_secs": round(sum(t["secs"] for t in timing), 1), "emulator_secs": round(emu_secs, 1)}
             if args.think != "default":
                 rec["think"] = args.think
             if args.protocol == "2.0":   # new fields only in protocol 2.0, so 1/1.5 records stay as they were
@@ -435,7 +568,14 @@ def main():
                     rec["game_format"] = args.game_format
             with open(out, "a", encoding="utf-8") as fh:
                 fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
-            print(f"{did}: {s['num_turns']} turns, {rec['secs']} s", flush=True)
+            if host is None:   # once per run, after the first conversation (the model is loaded by then)
+                host = host_info(args)
+                if host["kind"] == "local" and args.backend == "ollama" and (res := ollama_residency(args.player)):
+                    host["residency"] = res
+            n_new += 1
+            save_host(args, host, n_new)
+            print(f"{did}: {s['num_turns']} turns, {rec['secs']} s (model {rec['model_secs']} s, emulator {rec['emulator_secs']} s)",
+                  flush=True)
     if claude:
         print("usage:", json.dumps(claude.usage), flush=True)
 

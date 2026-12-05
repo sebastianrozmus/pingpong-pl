@@ -66,7 +66,7 @@ def strip_fences(t):
     return t.strip()
 
 
-def call_claude(model, messages, fmt):
+def call_claude(model, messages, fmt, meta=None):
     import anthropic
     system, conv = split(messages)
     if not conv or conv[0]["role"] != "user":
@@ -91,6 +91,8 @@ def call_claude(model, messages, fmt):
         u[0] += r.usage.input_tokens
         u[1] += r.usage.output_tokens
         u[2] += 1
+    if meta is not None:   # token counts of this call for the Ollama-style response (output includes thinking)
+        meta.update(prompt_eval_count=r.usage.input_tokens, eval_count=r.usage.output_tokens)
     if r.stop_reason == "refusal":
         return "[ODMOWA API]"
     text = "".join(b.text for b in r.content if b.type == "text")
@@ -150,18 +152,21 @@ class H(BaseHTTPRequestHandler):
         raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         body = json.loads(raw or b"{}")
         model = body.get("model", "")
+        meta = {}
         try:
             if self.path == "/api/chat" and model.startswith("claude-"):
-                text = call_claude(model, body["messages"], body.get("format"))
+                text = call_claude(model, body["messages"], body.get("format"), meta)
             elif self.path == "/api/chat" and model.startswith("gpt-"):
                 text = call_codex(model, body["messages"], body.get("format"))
             else:
                 req = urllib.request.Request(UPSTREAM + self.path, raw, {"Content-Type": "application/json"})
                 with urllib.request.urlopen(req, timeout=900) as r:
                     return self._send(r.status, json.loads(r.read()))
-            # Ollama timing/token fields some harnesses read (token counts are not tracked per call: 0)
+            # Ollama timing/token fields some harnesses read: Claude's real token counts; Codex reports none (0 = unknown).
+            # No eval_duration: an API call's time includes network and provider queueing, so no tokens/s is derived.
             self._send(200, {"model": model, "message": {"role": "assistant", "content": text}, "done": True, "done_reason": "stop",
-                             "total_duration": int((time.time() - t0) * 1e9), "prompt_eval_count": 0, "eval_count": 0})
+                             "total_duration": int((time.time() - t0) * 1e9), "prompt_eval_count": meta.get("prompt_eval_count", 0),
+                             "eval_count": meta.get("eval_count", 0)})
         except urllib.error.HTTPError as e:
             self._send(e.code, {"error": str(e)})
         except Exception as e:  # noqa: BLE001 - report every backend failure as HTTP 500 to the harness
