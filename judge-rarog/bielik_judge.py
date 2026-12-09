@@ -25,6 +25,9 @@ import urllib.request
 
 PP = "/mnt/d/dev/pingpong-pl"
 J = f"{PP}/judge-rarog"
+# PP_WORK / JR_OUT: inny katalog rozmów i wyników (np. work-minitron); domyślnie edycja 1.5
+WORK = os.environ.get("PP_WORK", "work15")
+JOUT = os.environ.get("JR_OUT", f"{J}/out")
 OLLAMA = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11440")
 MODEL = os.environ.get("JUDGE_MODEL", "hf.co/speakleash/Bielik-11B-v3.2-Instruct-GGUF:Q5_K_M")
 FIELDS = ("humor", "zaangazowanie", "glos", "spojnosc", "naturalnosc", "jezyk")
@@ -59,7 +62,7 @@ def schema(n):
 
 def blocks():
     out = {}
-    for f in glob.glob(f"{PP}/work15/judge/r1/blind-pp-*.txt"):
+    for f in glob.glob(f"{PP}/{WORK}/judge/r1/blind-pp-*.txt"):
         for part in re.split(r"(?m)^(?==== pp-\d+)", open(f, encoding="utf-8").read()):
             m = re.match(r"=== (pp-\d+)", part)
             if m:
@@ -190,7 +193,7 @@ def main():
     ap.add_argument("--dry", action="store_true", help="tylko pokaż prompt pierwszej rozmowy")
     args = ap.parse_args()
     bl = blocks()
-    turns = load_jsonl(f"{J}/out/turns.jsonl")
+    turns = load_jsonl(f"{JOUT}/turns.jsonl")
     try:                                    # te same reguły co w analyze.py (formy imion istniejące w SGJP nie są błędem)
         import sys
         sys.path.insert(0, J)
@@ -199,20 +202,20 @@ def main():
             filter_names(r)
     except Exception as e:  # noqa: BLE001
         print("bez filtra imion:", e, flush=True)
-    facts = load_jsonl(f"{J}/out/facts.jsonl")
+    facts = load_jsonl(f"{JOUT}/facts.jsonl")
     if args.all:
         pids = sorted(turns)
     else:
         pids = [l.strip() for l in open(args.pids) if l.strip()]
     if args.limit:
         pids = pids[:args.limit]
-    os.makedirs(f"{J}/out/bielik", exist_ok=True)
+    os.makedirs(f"{JOUT}/bielik", exist_ok=True)
     rng = random.Random(11)
     rep = set(rng.sample(pids, int(len(pids) * args.repeat))) if args.repeat else set()
     variants = args.variants.split(",")
     files, done = {}, {}
     for variant in variants:
-        path = f"{J}/out/bielik/{variant}{args.tag}.jsonl"
+        path = f"{JOUT}/bielik/{variant}{args.tag}.jsonl"
         if os.path.exists(path):
             for l in open(path, encoding="utf-8"):
                 if l.strip():

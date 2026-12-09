@@ -26,7 +26,9 @@ sys.path.insert(0, PP)
 import formatcheck  # noqa: E402
 import scene  # noqa: E402
 
-OUT = os.path.join(PP, "judge-rarog", "out")
+# PP_WORK / JR_OUT: inny katalog rozmów i wyników (np. work-minitron); domyślnie edycja 1.5
+WORK = os.environ.get("PP_WORK", "work15")
+OUT = os.environ.get("JR_OUT", os.path.join(PP, "judge-rarog", "out"))
 WORD = re.compile(r"[A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźżÀ-ÿ]+(?:'[a-z]+)?")
 SENT = re.compile(r"[^.!?…]+(?:[.!?…]+[\"”»]*|$)")
 STOP = set("""ale albo ani bardzo bez bo być był była było byli będzie chce co czy dla dlatego gdy gdzie go i ich im
@@ -192,7 +194,7 @@ def main():
 
     chars = {c["id"]: c for c in json.load(open(f"{PP}/data/characters.json", encoding="utf-8"))}
     cards = {k: Card(c, lemmas) for k, c in chars.items()}
-    key = json.load(open(f"{PP}/work15/judge/pp-key.json", encoding="utf-8"))
+    key = json.load(open(f"{PP}/{WORK}/judge/pp-key.json", encoding="utf-8"))
     rev = {(v["model"], v["char"], v["situation"]): k for k, v in key.items()}
     path = f"{OUT}/turns.jsonl"
     done = set()
@@ -202,7 +204,7 @@ def main():
                 done.add(json.loads(l)["pid"])
     todo = []
     want = set(m for m in args.models.split(",") if m)
-    for f in sorted(glob.glob(f"{PP}/work15/out/*.jsonl")):
+    for f in sorted(glob.glob(f"{PP}/{WORK}/out/*.jsonl")):
         tag = os.path.basename(f)[:-6]
         if want and tag not in want:
             continue
