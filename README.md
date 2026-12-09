@@ -121,6 +121,7 @@ Pełne tabele (kryteria, przedziały, sytuacje, sędziowie, pary): [`results/res
 
 **Edycja 1.5 (w toku)** poprawia te problemy: jeden budżet długości w prompcie dla wszystkich graczy, emulator Claude Haiku 5.5 zamiast gemma3:4b
 i brak ucinania replik graczy (`run.py --protocol 1.5`).
+Pomocniczo, poza rankingiem głównym: oceny sędziów lokalnych (Raróg na CPU, Raróg+Bielik-11B) obok sędziów API w [`results/results-1.5-local-judges.md`](results/results-1.5-local-judges.md) (generuje `judge-rarog/local_table.py`).
 
 **Ograniczenia:**
 
