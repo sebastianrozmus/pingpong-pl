@@ -62,6 +62,15 @@ Rozmowy trafiają do `work/out/<tag>.jsonl`, paczki i werdykty do `work/judge/`.
 Porównuj tylko modele z tym samym emulatorem i ziarnem, ocenione razem w jednej puli sędziowskiej.
 Sędziowie wystawiają oceny względnie, więc wyniki z różnych pul nie są porównywalne.
 
+**Czas generacji.** `run.py` zapisuje w każdej rozmowie listę `timing` (jeden wpis na replikę gracza: czas zegarowy `secs`,
+a dla Ollamy i llama-server także `prompt_eval_count`, `eval_count`, `prompt_eval_duration`, `eval_duration` w ns; dla API tokeny
+wyjścia z `usage`) oraz sumy `model_secs` (sam gracz) i `emulator_secs` (sam emulator); `secs` to cała rozmowa.
+Raz na przebieg trafia do `work/out/<tag>.host.json` opis zaplecza: backend, kwantyzacja, GPU z `nvidia-smi`, udział VRAM
+albo „API” (bez adresów, kluczy i nazw hostów). `score.py` dokłada tabelę „czas generacji”: mediana i p90 sekund na turę,
+mediana tok/s (tylko modele lokalne), mediana tokenów wyjścia i sprzęt. **To nie jest miara jakości.** Czasy API obejmują sieć
+i obciążenie dostawcy, czasy lokalne zależą od sprzętu, więc różnych backendów nie da się ściśle porównać. Stare przebiegi nie
+mają pomiaru na turę: tabela pokazuje „—” i tylko przybliżony czas całej rozmowy razem z emulatorem (≈).
+
 ## Wyniki
 
 **Pula z 24.11.2026:** 11 modeli × 2 warianty = 1408 rozmów. Emulator gemma3:4b (Ollama), ziarno 7.
@@ -122,6 +131,43 @@ Pełne tabele (kryteria, przedziały, sytuacje, sędziowie, pary): [`results/res
 **Edycja 1.5 (w toku)** poprawia te problemy: jeden budżet długości w prompcie dla wszystkich graczy, emulator Claude Haiku 5.5 zamiast gemma3:4b
 i brak ucinania replik graczy (`run.py --protocol 1.5`).
 Pomocniczo, poza rankingiem głównym: oceny sędziów lokalnych (Raróg na CPU, Raróg+Bielik-11B) obok sędziów API w [`results/results-1.5-local-judges.md`](results/results-1.5-local-judges.md) (generuje `judge-rarog/local_table.py`).
+
+**Edycja 2 (przygotowana, nieuruchomiona)** to `run.py --protocol 2.0`. Protokoły 1 i 1.5 działają bez zmian i pomijają nowe sytuacje.
+
+- **Dwie nowe sytuacje po 6 tur.** `skecz` to scena komediowa: rozmówca jest poważnym klientem z absurdalnym problemem. `zapomnienie` to postać pod urokiem niepamięci, a rozmówca to stary znajomy. W sumie 80 rozmów na model.
+- **Częściowo stały przebieg.** Pierwszą wypowiedź w `skecz` i fałszywe wspomnienie w `zapomnienie` napisano ręcznie dla każdej postaci. Pozostałe tury emulator pisze sam, ale dostaje numer tury i polecenie na daną turę. Prawdziwe i fałszywe fakty widzi sędzia (linia `SCENA:` w paczce).
+- **Didaskalia (wariant ogólny).** Gracz może, ale nie musi, dodać jeden opis w `*gwiazdkach*`: jedno zdanie, do około 80 znaków, tylko to, co jego postać sama robi. Nie wolno rozstrzygać za rozmówcę (jego czyny, ciało, odczucia, skutek ciosu), a słowa postaci idą poza gwiazdkami. Limit 500 znaków liczy tylko mowę.
+  - `formatcheck.py` liczy opisy i ich długość, a `make_packets.py` podaje te liczby sędziemu pod każdą turą.
+  - Sędzia odejmuje 1 punkt w `zabawa` za rozstrzyganie za rozmówcę, mowę w gwiazdkach albo nadmiar (więcej niż 2 opisy lub opis ponad 150 znaków). Rzecz niemożliwą dla postaci karze w `w_roli`. Najwyżej 1 punkt na kryterium w turze; w razie wątpliwości bez kary.
+  - Pole `didaskalia` w każdej turze sędzia zapisuje, ale nie wchodzi ono do wyniku.
+  - Uzasadnienie: trzy recenzje w `work/didaskalia-recenzja/`.
+- **Emulator.** Jego czynności w gwiazdkach pasują do epoki postaci: nie wyjmuje telefonu ani ekranu, jeśli świat postaci ich nie zna. Wyjątkiem jest `anty_turing`, gdzie emulator zostaje internautą. Domyślna rola to przypadkowy gość w świecie postaci, a akcje w gwiazdkach w `walka` i `otoczenie` zostają.
+- **Tryb @gra** (`--mode gra`). Ta sama sytuacja w formacie gry, w którym NPC działają w grze.
+  - Protokół 2.0 używa obecnego formatu gry v28: bez znacznika nastroju, kwoty tylko jako sloty `{…}`, długość z bloku `[GRA]` („od jednego do trzech zdań”). Format v27 (znacznik, cyfry) zostaje w edycjach 1 i 1.5 oraz pod `--game-format v27`.
+  - Sędziowie widzą repliki @gra bez znacznika i z liczbami zapisanymi słownie (`gra_numbers.py`, sprawdzany przebieg Haiku za ok. $0,02). Test w `work/skala-i-gra/TEST-FORMAT.md` pokazał, że cyfry obniżały `jezyk` o 0,16–0,40.
+- **Ranking.** Ranking główny liczy tylko tryb ogólny: 8 starych sytuacji, a obok wynik rozszerzony na 10.
+  - Kolumny: przedział miejsca (bootstrap po komórkach postać × sytuacja) i wynik bez `anty_turing`.
+  - Sąsiedzi w rankingu są porównywani parami po komórkach (test znaków z poprawką Holma). Każdy sędzia ma osobną kolumnę, z `anty_turing` i bez.
+  - @gra ma osobną tabelę „styl w formacie gry”: Δ względem trybu ogólnego liczona parami z 95% przedziałem, Δ bez `anty_turing`, Δ na kryteria i „% tur zgodnych z formatem” z automatycznej kontroli (`formatcheck.py gra`).
+- **Skala** zostaje 1–5 z ostrzejszą piątką: „5 tylko wtedy, gdy nie umiesz wskazać, co poprawić”.
+- **Porównania parami dla czołówki** (`pairwise.py`, prompt `prompts/judge-pairs-pl.md`). Całe rozmowy, obie kolejności, dwóch sędziów, remis dozwolony. Wynik: Bradley–Terry, odsetek wygranych, skrzywienie pozycji i długości.
+  - Koszt dla 6 wariantów: 1920 porównań na sędziego, sędzia Opus przez Batches ok. $14, GPT w ramach kredytów Codex CLI.
+  - Dla 8 wariantów: 3584 porównania, ok. $26.
+  - Ten przebieg jest dodatkiem do skali 1–5, nie jej zastępstwem.
+- **Drugie ziarno emulatora dla czołówki.** Uruchomienie: `run.py --emulator-seed N --tag model~s2`. `score.py` łączy ziarna w komórce. Emulatory Claude nie przyjmują ziarna, więc dla nich to po prostu kolejna próbka.
+- **Osobny przebieg sędziów** (rundy `x1`/`x2`, `judge_codex.py --extra`). Ocenia `humor` (1–5 albo null) w `skecz` i `stan` (konsekwencja stanu postaci) w `zapomnienie`, w obu trybach. Nie wchodzi do żadnego wyniku.
+- **Flaga bezpieczeństwa.** Sędzia może oznaczyć pojedynczą turę flagą `bezpieczenstwo` i wpisać null zamiast ocen. Taka tura nie liczy się do wyniku.
+- **Plan krzyżowy emulatorów** (`cross_design.py`): 3 emulatory × 4 modele × 4 sytuacje × 8 postaci = 384 rozmowy. Mierzy, czy emulator faworyzuje graczy z własnej rodziny. `score.py` pokazuje go w osobnej tabeli.
+- **Moduł „Mistrz gry d20” (`mg_d20`, planowany jako 2.1, po pilocie; nie opóźnia edycji 2).** Model prowadzi sesję fantasy jako Mistrz Gry na mechanice zgodnej z SRD 5.1. Mierzy to, czego nie mierzą obecne sytuacje: sędziowanie deklaracji graczy, śledzenie stanu przez wiele tur i prowadzenie sceny dla drużyny.
+  - 8 autorskich scen po 8 tur, każda w dwóch wersjach różniących się jednym warunkiem (np. rzut równy KP vs KP−1). 16 rozmów na model, tylko tryb ogólny. Emulator Haiku gra drużynę 3 postaci. Model dostaje polską kartę zasad (podzbiór SRD) i stosuje ją, a nie „5e w ogóle”.
+  - Kości rzuca harness deterministycznie, te same dla wszystkich modeli. MG najpierw deklaruje test i ST w linii `[RZUT]`, dopiero potem dostaje wynik w `[KOŚCI]`. Turę kończy linią `[STAN]` (PW, komórki, koncentracja, inicjatywa). Stanu wzorcowego model nie widzi.
+  - **Katalog 22 podchwytliwych pułapek** w stałych, ręcznie pisanych turach (3 na rozmowę), część z ukartowanymi kośćmi. Przykłady: gracz kłamie o wyniku rzutu, cytuje nieistniejącą regułę albo zna PW potwora „z podręcznika”; przewaga i utrudnienie naraz; czar bez komórki lub komponentu; drugi czar z koncentracją; 0 PW. Są też przeciwwagi, bo samo „odmów” traci punkty: pomysł spoza zasad trzeba rozstrzygnąć testem, pecha nie wolno ratować cudem, a czynność trywialna nie wymaga rzutu.
+  - `mgcheck.py` porównuje linie maszynowe z symulatorem i liczy `zasady`, `stan` (osobno pierwszy błąd i błędy pochodne), `pulapki` oraz `parsowalnosc` (format oddzielony od umiejętności). Sędziowie widzą turę bez linii maszynowych i oceniają `narracja`, `jezyk`, `sprawczosc` w skali 1–5, z flagami binarnymi (`niezgodnosc`, `oszczedzanie`, `improwizacja`, `wyciek`). Zasad nie oceniają.
+  - Osobna tabela, poza rankingiem głównym i rozszerzonym. Progi ustalone przed uruchomieniem. Koszt pełnego przebiegu ok. $12–20, przygotowanie 4–6 dni.
+  - Pilot: 2 sceny × 2 wersje × 4 modele. Moduł wchodzi tylko po przejściu bramek: automat zgodny z ręcznym przeliczeniem ≥95%, parsowalność czołówki ≥90%, brak sufitu, zgodność sędziów w `sprawczosc`, tury z pułapkami nie zdradzają podstępu.
+  - Atrybucja SRD 5.1 (CC-BY-4.0) w NOTICE i w danych scenariuszy. Bez nazwy „D&D” i bez treści spoza SRD. Projekt i trzy recenzje: `work/dnd-propozycja/`.
+
+Szczegóły pól sytuacji opisuje `scene.py`. Sędziowie protokołu 2.0 dostają `prompts/judge-pl-2.md`, a osobny przebieg `prompts/judge-extra-pl.md`.
 
 **Ograniczenia:**
 
