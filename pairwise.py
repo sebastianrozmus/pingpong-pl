@@ -33,7 +33,8 @@ import scene
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROMPT = os.path.join(HERE, "prompts", "judge-pairs-pl.md")
 CRIT = ("w_roli", "zabawa", "jezyk")
-JUDGES = [("q1", "gpt-6.2-sol", None), ("q2", "claude-opus-5-5", (2.0, 10.0))]   # $ per 1M (in, out); Opus on Batches = 50%
+JUDGES = [("q1", "gpt-6.2-sol", None), ("q2", "claude-opus-5-5", (2.0, 10.0)),   # $ per 1M (in, out); Opus on Batches = 50%
+          ("q3", "gemini-3.8-flash", None)]   # Gemini: free tier only (judge_gemini.py), no paid path
 VERDICT_TOKENS, JUDGE_THINK = 45, 2.0   # one JSONL line per comparison; reasoning per verdict token (assumption)
 
 
@@ -137,7 +138,7 @@ def plan(a):
             total += c
             how = f"${c:.2f} (Batches, half of $4/$20)"
         else:
-            how = "credits (Codex CLI)"
+            how = "free tier (judge_gemini.py)" if model.startswith("gemini") else "credits (Codex CLI)"
         print(f"| {model} ({rnd}) | {len(rows)} | {i / 1e6:.2f} | {o / 1e6:.2f} | {how} |")
     print(f"\nKnown API cost: ${total:.2f}. --cells N uses a random subset of character x situation cells (cost scales linearly).")
 
@@ -158,7 +159,7 @@ def packets(a):
         for n in range(0, len(ids), a.size):
             open(f"{jd}/{rnd}/blind-pair-{n // a.size + 1}.txt", "w", encoding="utf-8").write(
                 "\n\n".join(blocks[i] for i in ids[n:n + a.size]) + "\n")
-    print(f"{len(rows)} comparisons, packets of {a.size} in {jd}/q1, q2; variants: {', '.join(models)}")
+    print(f"{len(rows)} comparisons, packets of {a.size} in {jd}/{','.join(r for r, _, _ in JUDGES)}; variants: {', '.join(models)}")
 
 
 def parse(text, ids):
@@ -177,7 +178,7 @@ def parse(text, ids):
 
 def judge(a):
     files = sorted(glob.glob(f"{a.workdir}/judge/pairs/{a.round}/blind-pair-*.txt"), key=lambda p: int(re.findall(r"\d+", p)[-1]))
-    system = open(PROMPT, encoding="utf-8").read()
+    system = open(a.prompt or PROMPT, encoding="utf-8").read()   # TEST29: --prompt prompts/judge-pairs-gra-pl.md
     todo = []
     for p in files:
         out = p.replace("blind-pair-", "verdict-pair-").replace(".txt", ".jsonl")
@@ -186,6 +187,12 @@ def judge(a):
         if os.path.exists(out) and len(parse(open(out, encoding="utf-8").read(), set(ids))) == len(ids):
             continue
         todo.append((p, out, text, ids))
+    if a.backend == "gemini":   # one call per comparison, resumable log, free tier only
+        import judge_gemini
+        if a.model == "gpt-6.2-sol":
+            a.model = "gemini-3.8-flash"
+        a.prompt = a.prompt or PROMPT
+        raise SystemExit(judge_gemini.run(a))
     print(f"{a.round}: {len(todo)} packets to judge with {a.model} ({a.backend})", flush=True)
     if not todo:
         return
@@ -317,11 +324,14 @@ def main():
     ap.add_argument("--cpt", type=float, default=3.0, help="characters per token (assumption)")
     ap.add_argument("--seed", type=int, default=31)
     ap.add_argument("--round", default="q1")
-    ap.add_argument("--backend", choices=["codex", "claude"], default="codex")
+    ap.add_argument("--backend", choices=["codex", "claude", "gemini"], default="codex")
     ap.add_argument("--model", default="gpt-6.2-sol")
     ap.add_argument("--effort", default="medium")
     ap.add_argument("--retries", type=int, default=2)
     ap.add_argument("--yes", action="store_true")
+    ap.add_argument("--fallback", default="", help="gemini: explicit fallback model (opt-in)")
+    ap.add_argument("--limit", type=int, default=0, help="gemini: at most N comparisons in this run")
+    ap.add_argument("--prompt", default="", help="rubric for every backend (default prompts/judge-pairs-pl.md; TEST29: prompts/judge-pairs-gra-pl.md)")
     a = ap.parse_args()
     {"plan": plan, "packets": packets, "judge": judge, "score": score}[a.action](a)
 
