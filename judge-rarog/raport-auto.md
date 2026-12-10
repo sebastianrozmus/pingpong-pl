@@ -100,15 +100,15 @@ Mapowanie na kryteria protokołu 1.5: w_roli = śr.(głos, spójność), zabawa 
 
 | wariant | n | kryterium | vs API | Spearman rozmowy | Spearman modele | Kendall τ modeli |
 |---|---|---|---|---|---|---|
-| B0 | 506 | w_roli | w_roli | 0.47 | 0.86 | 0.69 |
-| B0 | 506 | zabawa | zabawa | 0.69 | 0.95 | 0.83 |
-| B0 | 506 | jezyk | jezyk | 0.26 | 0.50 | 0.42 |
-| B0 | 506 | wynik | wynik | 0.60 | 0.88 | 0.73 |
-| B0 | 506 | humor | zabawa | 0.63 | 0.90 | 0.75 |
-| B0 | 506 | zaangazowanie | zabawa | 0.65 | 0.95 | 0.81 |
-| B0 | 506 | glos | w_roli | 0.43 | 0.82 | 0.65 |
-| B0 | 506 | spojnosc | w_roli | 0.38 | 0.81 | 0.65 |
-| B0 | 506 | naturalnosc | jezyk | 0.25 | 0.52 | 0.40 |
+| B0 | 2023 | w_roli | w_roli | 0.47 | 0.86 | 0.70 |
+| B0 | 2023 | zabawa | zabawa | 0.68 | 0.94 | 0.83 |
+| B0 | 2023 | jezyk | jezyk | 0.23 | 0.57 | 0.46 |
+| B0 | 2023 | wynik | wynik | 0.59 | 0.88 | 0.73 |
+| B0 | 2023 | humor | zabawa | 0.61 | 0.89 | 0.76 |
+| B0 | 2023 | zaangazowanie | zabawa | 0.58 | 0.96 | 0.87 |
+| B0 | 2023 | glos | w_roli | 0.43 | 0.85 | 0.66 |
+| B0 | 2023 | spojnosc | w_roli | 0.38 | 0.82 | 0.66 |
+| B0 | 2023 | naturalnosc | jezyk | 0.20 | 0.49 | 0.36 |
 | B1 | 2007 | w_roli | w_roli | 0.50 | 0.90 | 0.77 |
 | B1 | 2007 | zabawa | zabawa | 0.73 | 0.96 | 0.85 |
 | B1 | 2007 | jezyk | jezyk | 0.28 | 0.79 | 0.60 |
@@ -141,9 +141,9 @@ Stronniczość wobec modeli opartych na Bieliku (wynik; różnica = Bielik-sędz
 
 | wariant | grupa | n | Bielik-sędzia | API | różnica |
 |---|---|---|---|---|---|
-| B0 | Bielik po SFT (neuro-npc) | 160 | 4.17 | 3.94 | +0.23 |
-| B0 | Claude/GPT | 224 | 4.44 | 4.35 | +0.09 |
-| B0 | goły Bielik | 122 | 3.86 | 3.48 | +0.38 |
+| B0 | Bielik po SFT (neuro-npc) | 640 | 4.23 | 3.96 | +0.27 |
+| B0 | Claude/GPT | 895 | 4.47 | 4.38 | +0.09 |
+| B0 | goły Bielik | 488 | 3.93 | 3.50 | +0.43 |
 | B1 | Bielik po SFT (neuro-npc) | 640 | 4.08 | 3.96 | +0.12 |
 | B1 | Claude/GPT | 892 | 4.34 | 4.39 | -0.04 |
 | B1 | goły Bielik | 475 | 3.66 | 3.51 | +0.15 |
